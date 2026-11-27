@@ -962,6 +962,7 @@ void native_skin_log() {}
 void native_skin_verify(const WriteBack&) {}
 bool native_skin_early_submit() { return false; }
 void native_skin_flush_readbacks(VkCommandBuffer) {}
+bool try_native_skin(VkCommandBuffer,const ShaderInfo&,uint32_t,uint32_t,uint32_t) { return false; }
 #endif
 
 bool try_cpu_skin(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
