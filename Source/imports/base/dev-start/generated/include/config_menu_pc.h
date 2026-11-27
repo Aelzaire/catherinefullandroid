@@ -74,7 +74,18 @@ enum CatherineConfigPcInput {
     CATHERINE_CONFIG_INPUT_SAVE
 };
 
-enum { PC_VISIBLE_DISPLAY = PC_DISPLAY_ROWS, PC_VISIBLE_BINDINGS = 1, PC_TEXT_SLOTS = 80 };
+#if defined(__ANDROID__)
+// Android is always fullscreen at the panel's resolution: Display Mode and Resolution rows are hidden.
+#define PC_DISPLAY_ROW_COUNT 3u
+static inline unsigned pc_display_field(unsigned row) {
+    static const unsigned fields[] = {PC_FPS, PC_AA, PC_MOVIES};
+    return row < PC_DISPLAY_ROW_COUNT ? fields[row] : row;
+}
+#else
+#define PC_DISPLAY_ROW_COUNT ((unsigned)PC_DISPLAY_ROWS)
+static inline unsigned pc_display_field(unsigned row) { return row; }
+#endif
+enum { PC_VISIBLE_DISPLAY = PC_DISPLAY_ROW_COUNT, PC_VISIBLE_BINDINGS = 1, PC_TEXT_SLOTS = 80 };
 
 static struct {
     uint64_t handle;
@@ -123,7 +134,7 @@ static inline unsigned catherine_config_pc_added_rows(uint64_t menu, unsigned ta
     // Native mode6 is first-boot/restricted Brightness, not a full Config page.
     if (LD32(menu + 4) >= 6) return 0;
     if (tab == CATHERINE_CONFIG_GAME) return 1;
-    if (tab == CATHERINE_CONFIG_DISPLAY) return PC_DISPLAY_ROWS;
+    if (tab == CATHERINE_CONFIG_DISPLAY) return PC_DISPLAY_ROW_COUNT;
     if (tab == CATHERINE_CONFIG_AUDIO) return catherine_config_pc_subtitles_visible(menu);
     return tab == CATHERINE_CONFIG_CONTROL && LD32(menu + 4) < 6 ? 2 : 0;
 }
@@ -807,7 +818,7 @@ static inline enum CatherineConfigPointerInput pc_config_pointer_input(Cpu *c, u
                     catherine_config_setting(PC_BUTTON_PROMPTS,option<5?(int)option+100:1);
                 }
                 else if (tab == CATHERINE_CONFIG_DISPLAY)
-                    catherine_config_pc.notice = catherine_config_setting(row, 1) ? 0 : "This display setting could not be applied.";
+                    catherine_config_pc.notice = catherine_config_setting(pc_display_field(row), 1) ? 0 : "This display setting could not be applied.";
                 else {
                     Cpu adjust = *c;
                     adjust.x[0] = menu; adjust.x[1] = 2; adjust.x[2] = 1;
@@ -1183,7 +1194,7 @@ static inline enum CatherineConfigPcInput catherine_config_pc_input(Cpu *c, uint
         f_7000277ff0(&nav);
         return CATHERINE_CONFIG_INPUT_HANDLED;
     }
-    const unsigned count = tab == CATHERINE_CONFIG_GAME ? 1 : tab == CATHERINE_CONFIG_DISPLAY ? PC_DISPLAY_ROWS : pc_control_rows();
+    const unsigned count = tab == CATHERINE_CONFIG_GAME ? 1 : tab == CATHERINE_CONFIG_DISPLAY ? PC_DISPLAY_ROW_COUNT : pc_control_rows();
     if (catherine_pc_display_dialog || preview) {
         Cpu dialog = *c;
         if (!catherine_pc_display_dialog) {
@@ -1256,7 +1267,7 @@ static inline enum CatherineConfigPcInput catherine_config_pc_input(Cpu *c, uint
     } else {
         if (tab == CATHERINE_CONFIG_DISPLAY && (left || right)) {
             const int step = left ? -1 : 1;
-            catherine_config_pc.notice = catherine_config_setting(catherine_config_pc.row, step)
+            catherine_config_pc.notice = catherine_config_setting(pc_display_field(catherine_config_pc.row), step)
                 ? 0 : "This display setting could not be applied.";
         } else if (tab == CATHERINE_CONFIG_GAME) {
             if(left||right||confirm)catherine_config_setting(PC_BUTTON_PROMPTS,left?-1:1);
@@ -1625,16 +1636,16 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
         const unsigned row = scroll + i;
         const float y = top + 93.0f * i;
         const uint32_t color = ((selected && catherine_config_pc.row == row) ? 0xff369800u : 0xffffff00u) | alpha;
-        pc_draw_text(c, i * 2, display_page ? display[row] : "Config Bindings", 322.0f, y, 0xffffff00u | alpha);
+        pc_draw_text(c, i * 2, display_page ? display[pc_display_field(row)] : "Config Bindings", 322.0f, y, 0xffffff00u | alpha);
         const char *value = 0;
-        if (display_page) value = values[row][catherine_config_setting(row, 0)];
+        if (display_page) value = values[pc_display_field(row)][catherine_config_setting(pc_display_field(row), 0)];
         if (value) pc_draw_text(c, i * 2 + 1, value, 740.0f, y, color);
     }
     const unsigned preview = display_page ? catherine_config_setting(PC_PREVIEW, 0) : 0;
     const char *help = catherine_config_pc.notice;
     if (preview == 1) help = "Applying display changes...";
     if (catherine_pc_display_dialog) return;
-    if (!help && selected && display_page && catherine_config_pc.row < PC_DISPLAY_ROWS) {
+    if (!help && selected && display_page && catherine_config_pc.row < PC_DISPLAY_ROW_COUNT) {
         // Keep each line within the text renderer's 63-character limit. These
         // slots are separate from row labels and leave native Brightness alone.
         static const char *const descriptions[PC_DISPLAY_ROWS][2] = {
@@ -1649,7 +1660,7 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
             {"FMV Interpolation: Adds frames between cutscene video frames.",
              "Smooths video motion, but can cause blur or visual artifacts."}
         };
-        const unsigned row = catherine_config_pc.row;
+        const unsigned row = pc_display_field(catherine_config_pc.row);
         pc_draw_text_scaled(c, 16, descriptions[row][0], 247.0f, 870.0f + offset, .82f, 0xffffff00u | alpha);
         pc_draw_text_scaled(c, 17, descriptions[row][1], 247.0f, 903.0f + offset, .82f, 0xffffff00u | alpha);
         pc_draw_text_scaled(c, 18, catherine_config_setting(PC_INPUT_LAYOUT, 0) == 0

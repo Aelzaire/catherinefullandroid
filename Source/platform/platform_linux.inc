@@ -111,9 +111,15 @@ void update_window_title(uint64_t now) {
     std::snprintf(title,sizeof title,"%s%s%s  -  %.1f FPS  -  Cap %s",nx::game::kInfo.title,
                   area.empty()?"":"  -  ",area.c_str(),fps,cap.c_str());
     SDL_SetWindowTitle(window,title);
+#if defined(__ANDROID__)
+    if (fps < limit - 3 || !limit) std::fprintf(stderr,"perf: %.1f FPS (%s)\n",fps,area.c_str());
+#endif
 }
 
 bool set_window_mode(WindowMode mode,uint64_t& generation) {
+#if defined(__ANDROID__)
+    mode.fullscreen=true;mode.height=0;
+#endif
     if (mode.fullscreen!=active_mode.fullscreen &&
         SDL_SetWindowFullscreen(window,mode.fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0)!=0) return false;
     if (!mode.fullscreen) {
@@ -392,7 +398,11 @@ extern "C" int catherine_linux_run(int (*guest)()) {
     const bool hidden = headless();
     const auto config=catherine::host_settings();
     const char* fullscreen_override=std::getenv("NX_FULLSCREEN");
+#if defined(__ANDROID__)
+    const bool fullscreen=(void(fullscreen_override),true);   // Android: always the whole panel
+#else
     const bool fullscreen=fullscreen_override?fullscreen_override[0]=='1':config.fullscreen;
+#endif
     const int display=launch_display();
     const int height=config.window_height>0?config.window_height:auto_window_height(display);
     const int position=SDL_WINDOWPOS_CENTERED_DISPLAY(display);
@@ -749,7 +759,12 @@ bool audio_open(AudioDone done,uint32_t channels) {
     desired.freq=48000;
     desired.format=AUDIO_S16SYS;
     desired.channels=channels;
+#if defined(__ANDROID__)
+    // Android output (AAudio/OpenSL) underruns with 10 ms periods while the game is busy; use ~43 ms.
+    desired.samples=2048;
+#else
     desired.samples=512;
+#endif
     desired.callback=audio_callback;
     audio_device=SDL_OpenAudioDevice(nullptr,0,&desired,nullptr,0);
     if (!audio_device) return false;
