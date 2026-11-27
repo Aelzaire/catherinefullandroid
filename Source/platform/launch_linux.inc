@@ -18,7 +18,11 @@ int catherine_dev_save_isolate_startup(void);
 int catherine_guest_main(void);
 int catherine_linux_run(int (*guest)(void));
 
+#if defined(__ANDROID__)
+static const unsigned char catherine_asset_setup_start[1], catherine_asset_setup_end[1];
+#else
 extern const unsigned char catherine_asset_setup_start[], catherine_asset_setup_end[];
+#endif
 
 static int prepare_only;
 static char *game_source, *update_source;
@@ -26,7 +30,11 @@ static char *game_source, *update_source;
 static int asset_setup_error(const char *message) {
     fprintf(stderr, "%s\n", message);
     const char *headless = getenv("NX_HEADLESS");
+#if defined(__ANDROID__)
+    if (!headless || strcmp(headless, "1"))
+#else
     if (!prepare_only && (!headless || strcmp(headless, "1")) && (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")))
+#endif
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Catherine asset setup", message, NULL);
     return 2;
 }
@@ -115,6 +123,15 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
 }
 
 static int run_asset_setup(const char *root, char **argv) {
+#if defined(__ANDROID__)
+    // The .NET asset installer cannot run on Android. Build assets.pak with the PC release and copy it here.
+    (void)argv;
+    char message[1024];
+    snprintf(message, sizeof message,
+             "assets.pak with Vulkan shaders was not found.\n\nRun the PC version's setup once with your Switch dump, "
+             "then copy assets.pak into:\n%s", root);
+    return asset_setup_error(message);
+#endif
     const char *hidden = getenv("NX_HEADLESS");
     int headless = prepare_only || (hidden && !strcmp(hidden, "1"));
     char *args[16] = {NULL, "--root", (char *)root};
@@ -140,10 +157,19 @@ static int run_asset_setup(const char *root, char **argv) {
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) if (!strcmp(argv[i], "--prepare")) prepare_only = 1;
     char executable[4096];
+#if defined(__ANDROID__)
+    // Game data lives in the app's external files folder (Android/data/<package>/files).
+    const char *external = getenv("CATHERINE_DATA_DIR");
+    if (!external || !*external) external = SDL_AndroidGetExternalStoragePath();
+    if (!external || strlen(external) >= sizeof executable) return asset_setup_error("Android storage is not available.");
+    strcpy(executable, external);
+    mkdir(executable, 0700);
+#else
     ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
     if (length <= 0 || length == sizeof(executable) - 1) return 2;
     executable[length] = 0;
     *strrchr(executable, '/') = 0;
+#endif
     const char *requested_data = getenv("RECOMPLAUNCHER_DATA");
     if (requested_data && *requested_data) {
         char *data = realpath(requested_data, NULL);
