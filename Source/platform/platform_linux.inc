@@ -385,6 +385,10 @@ extern "C" int catherine_linux_run(int (*guest)()) {
         std::fprintf(stderr,"SDL initialization failed: %s\n",SDL_GetError());
         return 2;
     }
+#if defined(__ANDROID__)
+    // Prime SDL's one-time JNI lookups on this ordinary thread; guest fibers must not trigger them later.
+    (void)SDL_GetHint(SDL_HINT_AUDIODRIVER);
+#endif
     const bool hidden = headless();
     const auto config=catherine::host_settings();
     const char* fullscreen_override=std::getenv("NX_FULLSCREEN");
@@ -725,7 +729,19 @@ void audio_callback(void*,Uint8* output,int bytes) {
 }
 }
 namespace nx::plat {
+#if defined(__ANDROID__)
+// SDL's Android audio setup calls into Java. ART refuses to attach a thread whose stack is a guest fiber stack
+// (Thread::InitStackHwm aborts), so the open runs on a short-lived ordinary thread instead.
+static bool audio_open_host(AudioDone done,uint32_t channels);
 bool audio_open(AudioDone done,uint32_t channels) {
+    bool result=false;
+    std::thread([&]{result=audio_open_host(done,channels);}).join();
+    return result;
+}
+static bool audio_open_host(AudioDone done,uint32_t channels) {
+#else
+bool audio_open(AudioDone done,uint32_t channels) {
+#endif
     if (audio_device) return done==audio_done && channels==audio_channels;
     if (headless() || std::getenv("NX_MUTE")) SDL_setenv("SDL_AUDIODRIVER","dummy",1);
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)!=0) return false;
