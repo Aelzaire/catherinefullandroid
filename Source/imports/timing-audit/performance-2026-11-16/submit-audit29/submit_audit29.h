@@ -42,6 +42,10 @@ inline State* state() {
         void* memory=MapViewOfFile(h,FILE_MAP_ALL_ACCESS,0,0,sizeof(State));
         if(!memory){CloseHandle(h);return nullptr;}
         // Owned process-lifetime diagnostic map, never reused by another PID.
+#elif defined(__ANDROID__)
+        // bionic has no shm_open; this diagnostic map is optional.
+        void* memory=nullptr;
+        if(!memory)return static_cast<State*>(nullptr);
 #else
         static char name[128];
         std::snprintf(name,sizeof name,"/CatherineSubmitAudit29-%u",process_id());

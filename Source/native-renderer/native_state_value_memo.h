@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <immintrin.h>
 #include "C:/catherine/native-gpu-experiment/Source/native_byte_equal.h"
 namespace experimental_record {
 inline constexpr uint64_t fixed_value_oracle_marker=0x4e41544649585632ull;

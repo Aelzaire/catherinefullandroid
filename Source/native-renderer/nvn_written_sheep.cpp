@@ -949,7 +949,20 @@ bool try_cpu_morph(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
 #endif
 }
 
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
 #include "C:/catherine/native-gpu-experiment/Source/native_skin_integration.inc"
+#else
+// Android/AArch64: GPU skinning integration depends on the x86 CPU-view helpers; CPU skinning is used instead.
+namespace {
+uint64_t g_native_verify_skipped=0;
+std::mutex g_native_verify_mutex;
+std::unordered_map<const uint8_t*,std::shared_ptr<std::vector<uint8_t>>> g_native_verifications;
+}
+void native_skin_log() {}
+void native_skin_verify(const WriteBack&) {}
+bool native_skin_early_submit() { return false; }
+void native_skin_flush_readbacks(VkCommandBuffer) {}
+#endif
 
 bool try_cpu_skin(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
 #if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))

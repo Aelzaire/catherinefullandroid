@@ -2,7 +2,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#endif
 namespace experimental_uniform_shapes {
 template<class Range> inline bool scalar(const Range* a0,const Range* b0,const Range* a1,const Range* b1) {
     for(unsigned stage=0;stage<2;++stage) {
@@ -12,6 +14,9 @@ template<class Range> inline bool scalar(const Range* a0,const Range* b0,const R
     }
     return true;
 }
+#if !defined(__x86_64__)
+template<class Range> inline bool native(const Range* a0,const Range* b0,const Range* a1,const Range* b1) {return scalar(a0,b0,a1,b1);}
+#else
 template<class Range> __attribute__((target("avx2"))) bool native(const Range* a0,const Range* b0,const Range* a1,const Range* b1) {
     static_assert(sizeof(Range)==16&&offsetof(Range,address)==0&&offsetof(Range,size)==8);
     static_assert(sizeof(a0[0].address)==8&&sizeof(a0[0].size)==8);
@@ -31,6 +36,7 @@ template<class Range> __attribute__((target("avx2"))) bool native(const Range* a
     }
     return true;
 }
+#endif
 template<class Range> inline bool equal(const Range* a0,const Range* b0,const Range* a1,const Range* b1) {
     static const int mode=[] {const char* e=std::getenv("CATHERINE_NATIVE_UNIFORM_SHAPES");return e?std::atoi(e):1;}();
     if(!mode)return scalar(a0,b0,a1,b1);

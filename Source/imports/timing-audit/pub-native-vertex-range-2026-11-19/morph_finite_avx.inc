@@ -5,6 +5,14 @@ int mode() {
 }
 // Each loaded pair is exactly two16-byte source records. Bit3/7 are W,
 // deliberately ignored just as in the original one-record predicate.
+#if !defined(__x86_64__)
+// Portable form of the AVX2 scan: any record whose X/Y/Z lane has an all-ones exponent fails.
+bool avx(const uint8_t* source,uint32_t count) {
+    for(uint32_t i=0;i<count;++i)
+        for(unsigned lane=0;lane<3;++lane){uint32_t v;std::memcpy(&v,source+uint64_t(i)*16+lane*4,4);if((v&0x7f800000u)==0x7f800000u)return false;}
+    return true;
+}
+#else
 __attribute__((target("avx2"))) bool avx(const uint8_t* source,uint32_t count) {
     const __m256i exponent=_mm256_set1_epi32(0x7f800000);
     uint32_t i=0;
@@ -29,6 +37,7 @@ __attribute__((target("avx2"))) bool avx(const uint8_t* source,uint32_t count) {
     }
     return true;
 }
+#endif
 bool compared(const uint8_t* source,uint32_t count) {
     const unsigned saved=_mm_getcsr();
     try {

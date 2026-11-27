@@ -39,7 +39,7 @@ void rt_brk(Cpu *c, uint32_t imm, uint64_t pc) __attribute__((noreturn));
 void rt_udf(Cpu *c, uint64_t pc) __attribute__((noreturn));
 uint64_t rt_ticks(void);
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) && !defined(CATHERINE_ANDROID)
 static inline uint64_t rt_get_fpcr(void) { uint64_t v; __asm__ volatile("mrs %0, fpcr" : "=r"(v)); return v; }
 static inline uint64_t rt_get_fpsr(void) { uint64_t v; __asm__ volatile("mrs %0, fpsr" : "=r"(v)); return v; }
 static inline void rt_set_fpcr(uint64_t v) { __asm__ volatile("msr fpcr, %0" :: "r"(v)); }
@@ -56,11 +56,20 @@ static inline void rt_set_fpsr(uint64_t v) { (void)v; }
 // the slow paths of runtime/simd.h, which switch RC around one operation). The FP helpers rely on it without checking,
 // so it is set wherever FPCR or the host FP context changes: MSR FPCR (recomp/lifter.py), rt_call (thread and fiber
 // entry, host code calling guest code), fiber resume (runtime/kernel.c fiber_resumed; fibers keep their own MXCSR).
+#if defined(CATHERINE_ANDROID) && defined(__aarch64__)
+// Android/AArch64 host running --simd=c code: mirror FPCR.FZ into the host FPCR, rounding = nearest.
+static inline void rt_fpcr_sync(const Cpu *c) {
+    uint64_t cur; __asm__ volatile("mrs %0, fpcr" : "=r"(cur));
+    uint64_t want = (cur & ~((3ull << 22) | (1ull << 24))) | (c->fpcr & (1u << 24));
+    if (cur != want) __asm__ volatile("msr fpcr, %0" :: "r"(want));
+}
+#else
 static inline void rt_fpcr_sync(const Cpu *c) {
     unsigned cur = __builtin_ia32_stmxcsr();
     unsigned want = (cur & ~0xE040u) | (c->fpcr & (1u << 24) ? 0x8040u : 0);   // FTZ 0x8000, DAZ 0x40, RC 0x6000
     if (cur != want) __builtin_ia32_ldmxcsr(want);
 }
+#endif
 #endif
 
 // ---- memory: guest addresses are host addresses
@@ -356,6 +365,6 @@ static inline uint32_t sdiv32(uint32_t a, uint32_t b) {
 
 // Portable FP/SIMD helpers for code lifted with --simd=c (default off AArch64; gen.py includes simd.h itself
 // in that mode, so AArch64 hosts can build it too).
-#if !defined(__cplusplus) && !defined(__aarch64__)
+#if !defined(__cplusplus) && (!defined(__aarch64__) || defined(CATHERINE_ANDROID))
 #include "simd.h"
 #endif

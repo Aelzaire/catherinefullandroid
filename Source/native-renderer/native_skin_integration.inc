@@ -9,6 +9,11 @@ std::unordered_map<const uint8_t*,std::shared_ptr<std::vector<uint8_t>>> g_nativ
 std::atomic<uint64_t> g_native_verified{0},g_native_verified_bytes{0};
 bool native_skin_enabled() {static const bool on=[] {const auto* e=std::getenv("CATHERINE_NATIVE_SKIN");return catherine_native_gpu_skinning_enabled()&&(!e||std::strcmp(e,"0"));}();return on;}
 bool native_skin_verify_enabled() {static const bool on=[] {const auto* e=std::getenv("CATHERINE_NATIVE_SKIN_VERIFY");return e&&!std::strcmp(e,"1");}();return on;}
+#if !defined(__x86_64__)
+void native_preserved_words_scalar(const uint8_t* source,uint32_t* output,uint32_t count,bool tangent,bool prefetch);
+// AArch64: no AVX2 gather; the scalar copy is the portable path.
+inline void native_preserved_words_avx(const uint8_t* source,uint32_t* output,uint32_t count,bool tangent,bool prefetch){native_preserved_words_scalar(source,output,count,tangent,prefetch);}
+#else
 __attribute__((target("avx2"))) void native_preserved_words_avx(const uint8_t* source,uint32_t* output,uint32_t count,bool tangent,bool prefetch) {
     const uint32_t stride=tangent?48:32;
     uint32_t i=0;
@@ -29,6 +34,7 @@ __attribute__((target("avx2"))) void native_preserved_words_avx(const uint8_t* s
         if(tangent)std::memcpy(output+uint64_t(i)*2+1,source+uint64_t(i)*stride+44,4);
     }
 }
+#endif
 void native_preserved_words_scalar(const uint8_t* source,uint32_t* output,uint32_t count,bool tangent,bool prefetch) {
     const uint32_t stride=tangent?48:32;
     for(uint32_t i=0;i<count;++i){
@@ -44,6 +50,13 @@ void native_preserved_words(const uint8_t* source,uint32_t* output,uint32_t coun
 }
 // Cached sources already have validated joints. Only the live palette bounds
 // need rechecking; no CPU-transposed palette is consumed by the GPU kernel.
+#if !defined(__x86_64__)
+inline bool native_palette_valid(const uint8_t* bytes,uint32_t count) {
+    for(uint32_t n=0;n<count;++n)
+        for(unsigned k=0;k<12;++k){int32_t v;std::memcpy(&v,bytes+uint64_t(n)*64+k*4,4);if((v&0x7fffffff)>0x4e800000)return false;}
+    return true;
+}
+#else
 __attribute__((target("avx2"))) bool native_palette_valid(const uint8_t* bytes,uint32_t count) {
     const __m256i magnitude=_mm256_set1_epi32(0x7fffffff),limit=_mm256_set1_epi32(0x4e800000);
     __m256i bad=_mm256_setzero_si256();
@@ -56,6 +69,7 @@ __attribute__((target("avx2"))) bool native_palette_valid(const uint8_t* bytes,u
     }
     return _mm256_movemask_epi8(bad)==0;
 }
+#endif
 enum NativePhase {Source,Palette,Validation,Prepare,Address,Record,Commit,Phases};
 uint64_t g_native_phase_ns[Phases]{};
 bool native_profile(){static const bool on=std::getenv("CATHERINE_NATIVE_PROFILE")!=nullptr;return on;}
