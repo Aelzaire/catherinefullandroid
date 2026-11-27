@@ -178,7 +178,7 @@ void after_capture(const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayo
     B.batchable = false;
     ++g_why[0];
     if (!T.valid || (T.legacy && !T.sets[0])) { ++g_why[1]; return; }
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
     // Linux keeps ordinary draws for this layout. The instancing descriptor-copy
     // path faults in the NVIDIA driver after cutscene playback on the RTX 5090.
     if (T.legacy) return;

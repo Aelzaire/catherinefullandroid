@@ -20,7 +20,7 @@
 #endif
 #include "platform.h"
 #include "periodic_render_log.h"
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
 #include <sched.h>
 #include <fstream>
 #endif
@@ -263,7 +263,7 @@ void perf_hint_thread(){
         return ids;
     }();
     if (!performance.empty()) SetThreadSelectedCpuSets(GetCurrentThread(), performance.data(), ULONG(performance.size()));
-#elif defined(__linux__) && !defined(__ANDROID__)
+#elif defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
     thread_local bool done = false;
     if (done) return;
     done = true;

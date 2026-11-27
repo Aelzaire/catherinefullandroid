@@ -245,7 +245,7 @@ static void choose(){
 static void load(){
     const auto* t=target();
     if(!enabled(Load)||!t)return;
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
     if ((t->kind!=CATHERINE_DEV_MOVIE || t->id==40001) && !catherine_linux_checkpoint_available()) {
         model.notice="Place dev-checkpoints.pak beside the executable.";
         return;

@@ -10,7 +10,7 @@ static const char *const catherine_renderer_defaults[][2] = {
         {"NX_SHADER_SCOPE_TWO_WAY", "1"},
         {"NX_WATCHED_GEOMETRY", "2"},
         {"NX_WATCHED_GEOMETRY_RECYCLE", "1"},
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
         {"CATHERINE_PARALLEL80_HELPERS", "1"},
 #endif
         {"NX_WRITTEN_PAGE_PREFILTER", "1"},
@@ -29,7 +29,7 @@ static const char *const catherine_renderer_defaults[][2] = {
         {"NX_CPU_LAZY_TAIL", "1"},
         {"NX_CPU_SIMD_WRITEBACK", "1"},
         {"NX_DESCRIPTOR_BUFFER", "1"},
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
         {"NX_RING_CACHED", "1"},
 #endif
         {"NX_COMPACT_DESCRIPTOR_VALUES", "1"},

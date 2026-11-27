@@ -22,7 +22,7 @@
 #include <chrono>
 #include <mutex>
 
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
 #ifdef _WIN32
 #include <windows.h>
 #include <intrin.h>
@@ -278,7 +278,7 @@ It containing(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, 
     return it;
 }
 
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
 
 // CPU computations may read prior CPU results, but they cannot read a copy whose GPU writer has not run yet.
 const uint8_t* cpu_view(const uint8_t* p, uint64_t size) {
@@ -856,7 +856,7 @@ const uint8_t* block20_gpu_palette(const uint8_t* palette,uint64_t bytes,const S
 #include "zero_morph_checks.inc"
 
 bool try_cpu_morph(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     static const bool enabled = cpu_compute_opt_in("NX_CPU_MORPH");
     if (!enabled) return false;
     const MorphKernel* kernel = morph_kernel(cs);
@@ -941,7 +941,7 @@ bool try_cpu_morph(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
 }
 
 bool try_cpu_skin(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     static const bool enabled = cpu_compute_opt_in("NX_CPU_SKIN");
     if (!enabled) return false;
     static CpuShaderSignature regular{"eb49fe48c6f84ebf", 0xda83f468f5fb7ec9ull};
@@ -1114,7 +1114,7 @@ void written_pose_dispatch_complete(const ShaderInfo& cs, uint32_t groups_x, boo
         const Range& args = g_state.uniforms[5][0];
         const uint8_t* arg_bytes = args.address && args.size >= 4 ? guest_bytes(args.address) : nullptr;
         // GPU-dependent counts cannot establish an exact produced prefix.
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
         if (arg_bytes) arg_bytes = cpu_view(arg_bytes, 4);
 #else
         if (arg_bytes && written_overlaps(arg_bytes, 4)) arg_bytes = nullptr;
@@ -1388,7 +1388,7 @@ std::vector<WriteBack> written_take() {
     std::vector<WriteBack> v;
     v.reserve(g_regions.size());
     for (auto& [p, r] : g_regions) v.push_back({r.up.ptr, const_cast<uint8_t*>(p), r.size, r.before, !r.gpu_written});
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     if (mode107() == 2) {  // cmd107 verify: a guest write into a region since its snapshot
         static uint64_t regions107 = 0, changed107 = 0;
         for (const WriteBack& x : v)
@@ -1416,7 +1416,7 @@ void written_reset() {
 }
 
 void written_log() {
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     skin_repeat_joints::report();
 #endif
     zero_morph_log();
@@ -1447,7 +1447,7 @@ void written_log() {
             log("nvn: CPU skin canonical NaN position vertices %llu", (unsigned long long)g_skin_nan_positions);
         g_skin_seen = g_skin_done = g_skin_vertices = g_skin_nan_vertices = g_skin_nan_positions = 0;
     }
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     if (trace_skin_rejection_enabled()) log_skin_rejections();
 #endif
 }
@@ -1456,7 +1456,7 @@ void written_log() {
 
 namespace nx::nvn {
 
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
 namespace {
 
 // A masked dword store never writes unchanged lanes: the guest may have updated them after our snapshot.
@@ -1512,7 +1512,7 @@ void apply_write_back(const WriteBack& w) {
     }
     const uint8_t* was = w.before->data();
     uint64_t k = 0;
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     static const bool simd = [] {
         const char* e = std::getenv("NX_CPU_SIMD_WRITEBACK");
 #ifdef _WIN32
@@ -1546,7 +1546,7 @@ static void write_back_diff_serial(const WriteBack& w) {
     }
     const uint8_t* was = w.before->data();
     uint64_t k = 0;
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))))
     static const bool simd = [] {
         const char* e = std::getenv("NX_CPU_SIMD_WRITEBACK");
 #ifdef _WIN32
