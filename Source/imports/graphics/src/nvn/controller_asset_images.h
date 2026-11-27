@@ -16,6 +16,9 @@ struct Image {unsigned w=0,h=0;std::vector<uint8_t> rgba;};
 inline std::filesystem::path root(){wchar_t exe[32768];DWORD n=GetModuleFileNameW(nullptr,exe,32768);return n&&n<32768?std::filesystem::path(exe).parent_path()/L"CathAssets":std::filesystem::path{};}
 #else
 inline std::filesystem::path root(){
+#if defined(__ANDROID__)
+    if(const char* data=std::getenv("CATHERINE_DATA_DIR");data&&*data)return std::filesystem::path(data)/"CathAssets";
+#endif
     std::error_code error;
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
     return error ? std::filesystem::path{} : exe.parent_path()/"CathAssets";

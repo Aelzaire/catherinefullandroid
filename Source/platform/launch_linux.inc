@@ -164,6 +164,7 @@ int main(int argc, char **argv) {
     if (!external || strlen(external) >= sizeof executable) return asset_setup_error("Android storage is not available.");
     strcpy(executable, external);
     mkdir(executable, 0700);
+    setenv("CATHERINE_DATA_DIR", executable, 1);
 #else
     ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
     if (length <= 0 || length == sizeof(executable) - 1) return 2;

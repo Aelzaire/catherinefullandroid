@@ -11,6 +11,10 @@ inline std::filesystem::path catherine_executable_root() {
     wchar_t executable[32768];
     const DWORD size = GetModuleFileNameW(nullptr, executable, 32768);
     return size && size < 32768 ? std::filesystem::path(executable).parent_path() : std::filesystem::path{};
+#elif defined(__ANDROID__)
+    // /proc/self/exe is app_process64 on Android; main() publishes the app's external files folder instead.
+    const char* data = std::getenv("CATHERINE_DATA_DIR");
+    return data && *data ? std::filesystem::path(data) : std::filesystem::path{};
 #else
     std::error_code error;
     auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
