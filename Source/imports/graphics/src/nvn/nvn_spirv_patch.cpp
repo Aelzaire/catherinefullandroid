@@ -50,6 +50,25 @@ bool other_pointer_use(const uint32_t* w, uint32_t op, uint32_t len, uint32_t id
 
 // 0 float (as is), 1 unsigned integer bits, 2 signed integer bits.
 uint32_t vertex_int_kind(uint32_t nvn_format) {
+    {   // a scaled format fetched as an integer (unsupported by the GPU): convert the value to float
+        const VkFormat fetched = vk_vertex_format(nvn_format);
+        for (VkFormat scaled : {VK_FORMAT_R8_USCALED, VK_FORMAT_R8_SSCALED, VK_FORMAT_R16_USCALED, VK_FORMAT_R16_SSCALED,
+                                VK_FORMAT_R8G8_USCALED, VK_FORMAT_R8G8_SSCALED, VK_FORMAT_R16G16_USCALED,
+                                VK_FORMAT_R16G16_SSCALED, VK_FORMAT_R8G8B8_USCALED, VK_FORMAT_R8G8B8_SSCALED,
+                                VK_FORMAT_R16G16B16_USCALED, VK_FORMAT_R16G16B16_SSCALED, VK_FORMAT_R8G8B8A8_USCALED,
+                                VK_FORMAT_R8G8B8A8_SSCALED, VK_FORMAT_R16G16B16A16_USCALED,
+                                VK_FORMAT_R16G16B16A16_SSCALED, VK_FORMAT_A2B10G10R10_USCALED_PACK32,
+                                VK_FORMAT_A2B10G10R10_SSCALED_PACK32})
+            if (scaled_as_integer(scaled) == fetched && nvn_format >= 0x51 && nvn_format <= 0x6c &&
+                !vertex_format_supported(scaled)) {
+                const bool is_signed = scaled == VK_FORMAT_R8_SSCALED || scaled == VK_FORMAT_R16_SSCALED ||
+                    scaled == VK_FORMAT_R8G8_SSCALED || scaled == VK_FORMAT_R16G16_SSCALED ||
+                    scaled == VK_FORMAT_R8G8B8_SSCALED || scaled == VK_FORMAT_R16G16B16_SSCALED ||
+                    scaled == VK_FORMAT_R8G8B8A8_SSCALED || scaled == VK_FORMAT_R16G16B16A16_SSCALED ||
+                    scaled == VK_FORMAT_A2B10G10R10_SSCALED_PACK32;
+                return is_signed ? 4 : 3;
+            }
+    }
     switch (vk_vertex_format(nvn_format)) {
         case VK_FORMAT_R8_UINT: case VK_FORMAT_R8G8_UINT: case VK_FORMAT_R8G8B8_UINT: case VK_FORMAT_R8G8B8A8_UINT:
         case VK_FORMAT_R16_UINT: case VK_FORMAT_R16G16_UINT: case VK_FORMAT_R16G16B16_UINT:
@@ -107,7 +126,9 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
         if (n.op != OpVariable || n.len < 4 || w[3] != StorageInput || w[1] != ptr_v4f) continue;
         auto l = location.find(w[2]);
         if (l == location.end() || l->second >= 16 || !kinds[l->second]) continue;
-        patched[w[2]] = kinds[l->second] == 2 ? 1 : 0;
+        // bit 0: signed; bit 1: convert the integer to float (an emulated scaled format) instead of a bitcast
+        const uint8_t kind = kinds[l->second];
+        patched[w[2]] = (kind == 2 || kind == 4 ? 1u : 0u) | (kind >= 3 ? 2u : 0u);
         insert_at = std::min(insert_at, n.at);
     }
     if (patched.empty()) return false;
@@ -116,7 +137,7 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
     bool ok = true;  // false if an existing type we reuse is declared after the insertion point
     for (uint32_t s = 0; s < 2; s++) {
         bool used = false;
-        for (auto& p : patched) used |= p.second == s;
+        for (auto& p : patched) used |= (p.second & 1) == s;
         if (!used) continue;
         auto get = [&](auto& table, std::pair<uint32_t, uint32_t> key, uint32_t op, uint32_t a, uint32_t b) {
             auto it = table.find(key);
@@ -141,18 +162,20 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
         if (n.at == insert_at) out.insert(out.end(), types.begin(), types.end());
         std::vector<uint32_t> w(in.begin() + n.at, in.begin() + n.at + n.len);
         if (n.op == OpVariable && patched.count(w[2])) {
-            w[1] = t[patched[w[2]]].ptr_vec4;
+            w[1] = t[patched[w[2]] & 1].ptr_vec4;
         } else if ((n.op == OpAccessChain || n.op == OpInBoundsAccessChain) && n.len >= 4 && patched.count(w[3])) {
             uint32_t s = patched[w[3]];
             if (n.len == 4) return false;  // a chain with no index: not produced by the translator
-            w[1] = t[s].ptr_scalar;  // one index into a vec4: a scalar
+            w[1] = t[s & 1].ptr_scalar;  // one index into a vec4: a scalar
             patched[w[2]] = s;
         } else if (n.op == OpLoad && n.len >= 4 && patched.count(w[3])) {
             uint32_t s = patched[w[3]], type = w[1], result = w[2], loaded = bound++;
-            w[1] = type == v4f ? t[s].vec4 : t[s].scalar;
+            w[1] = type == v4f ? t[s & 1].vec4 : t[s & 1].scalar;
             w[2] = loaded;
             out.insert(out.end(), w.begin(), w.end());
-            out.insert(out.end(), {(4u << 16) | OpBitcast, type, result, loaded});
+            // OpConvertSToF 111 / OpConvertUToF 112 for emulated scaled formats, else the Maxwell bit reinterpretation
+            const uint32_t op = (s & 2) ? ((s & 1) ? 111u : 112u) : uint32_t(OpBitcast);
+            out.insert(out.end(), {(4u << 16) | op, type, result, loaded});
             continue;
         } else if (n.op == 62 || n.op == 63 || n.op == 57 || n.op == 83 || n.op == 67) {
             // OpStore, OpCopyMemory, OpFunctionCall, OpCopyObject, OpPtrAccessChain on a patched pointer would keep

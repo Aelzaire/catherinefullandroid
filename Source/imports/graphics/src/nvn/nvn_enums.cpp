@@ -95,7 +95,7 @@ uint32_t index_size(uint32_t type) { return type == 0 ? 1 : type == 1 ? 2 : 4; }
 
 // Vertex attribute formats: the texture formats of the same numbers, plus the vertex-only ones (0x51..0x6c: scaled
 // integers and 10-10-10-2 variants).
-VkFormat vk_vertex_format(uint32_t f) {
+static VkFormat vk_vertex_format_raw(uint32_t f) {
     switch (f) {
         case 0x51: return VK_FORMAT_R8_USCALED;
         case 0x52: return VK_FORMAT_R8_SSCALED;
@@ -127,6 +127,38 @@ VkFormat vk_vertex_format(uint32_t f) {
         case 0x6c: return VK_FORMAT_A2B10G10R10_SSCALED_PACK32;
         default: return vk_format(f);
     }
+}
+
+VkFormat scaled_as_integer(VkFormat f) {
+    switch (f) {
+        case VK_FORMAT_R8_USCALED: return VK_FORMAT_R8_UINT;
+        case VK_FORMAT_R8_SSCALED: return VK_FORMAT_R8_SINT;
+        case VK_FORMAT_R16_USCALED: return VK_FORMAT_R16_UINT;
+        case VK_FORMAT_R16_SSCALED: return VK_FORMAT_R16_SINT;
+        case VK_FORMAT_R8G8_USCALED: return VK_FORMAT_R8G8_UINT;
+        case VK_FORMAT_R8G8_SSCALED: return VK_FORMAT_R8G8_SINT;
+        case VK_FORMAT_R16G16_USCALED: return VK_FORMAT_R16G16_UINT;
+        case VK_FORMAT_R16G16_SSCALED: return VK_FORMAT_R16G16_SINT;
+        case VK_FORMAT_R8G8B8_USCALED: return VK_FORMAT_R8G8B8_UINT;
+        case VK_FORMAT_R8G8B8_SSCALED: return VK_FORMAT_R8G8B8_SINT;
+        case VK_FORMAT_R16G16B16_USCALED: return VK_FORMAT_R16G16B16_UINT;
+        case VK_FORMAT_R16G16B16_SSCALED: return VK_FORMAT_R16G16B16_SINT;
+        case VK_FORMAT_R8G8B8A8_USCALED: return VK_FORMAT_R8G8B8A8_UINT;
+        case VK_FORMAT_R8G8B8A8_SSCALED: return VK_FORMAT_R8G8B8A8_SINT;
+        case VK_FORMAT_R16G16B16A16_USCALED: return VK_FORMAT_R16G16B16A16_UINT;
+        case VK_FORMAT_R16G16B16A16_SSCALED: return VK_FORMAT_R16G16B16A16_SINT;
+        case VK_FORMAT_A2B10G10R10_USCALED_PACK32: return VK_FORMAT_A2B10G10R10_UINT_PACK32;
+        case VK_FORMAT_A2B10G10R10_SSCALED_PACK32: return VK_FORMAT_A2B10G10R10_SINT_PACK32;
+        default: return VK_FORMAT_UNDEFINED;
+    }
+}
+
+VkFormat vk_vertex_format(uint32_t f) {
+    const VkFormat raw = vk_vertex_format_raw(f);
+    const VkFormat as_int = scaled_as_integer(raw);
+    if (as_int != VK_FORMAT_UNDEFINED && !vertex_format_supported(raw)) return as_int;
+    if (raw != VK_FORMAT_UNDEFINED) (void)vertex_format_supported(raw);  // logs any other unsupported format once
+    return raw;
 }
 
 }  // namespace nx::nvn

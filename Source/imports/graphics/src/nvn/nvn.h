@@ -290,6 +290,10 @@ VkPrimitiveTopology vk_topology(uint32_t mode);
 VkIndexType vk_index_type(uint32_t type);
 uint32_t index_size(uint32_t type);
 VkFormat vk_vertex_format(uint32_t format);
+bool vertex_format_supported(VkFormat format);  // nvn_bc.cpp
+// A scaled vertex format the GPU lacks is fetched as the integer format of the same layout and converted to float
+// in the shader (vertex_int_kind 3 unsigned, 4 signed; nvn_spirv_patch.cpp).
+VkFormat scaled_as_integer(VkFormat format);
 
 // ---- recorded commands ----------------------------------------------------------------------------------------
 // A command buffer records into a list of these; nvnQueueSubmitCommands replays the lists into Vulkan. State

@@ -5,6 +5,7 @@
 // BC6H (HDR) is not decoded: its images stay unsupported, and are logged.
 // NX_FORCE_BC_DECODE=1: decode even where the GPU has BC (checking it on the Mac against the native path).
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 
@@ -200,6 +201,24 @@ bool bc_view_format(const GpuImage& img, uint32_t nvn, VkFormat& out) {
     bool same = nvn && bc_host_decode(nvn) && bc_decoded_bytes(nvn) == bc_decoded_bytes(img.nvn_format);
     out = same ? bc_decoded_format(nvn) : img.format;
     return true;
+}
+
+// Vertex formats the device cannot fetch (Vulkan makes the scaled ones optional; Adreno has none of them). Unknown
+// until the device exists: then reported as supported and not cached. Each unsupported format is logged once.
+bool vertex_format_supported(VkFormat format) {
+    static std::atomic<int8_t> known[256];  // 0 unknown, 1 yes, 2 no
+    const uint32_t i = uint32_t(format);
+    if (i < 256) {
+        const int8_t k = known[i].load(std::memory_order_relaxed);
+        if (k) return k == 1;
+    }
+    if (!vk_physical()) return true;
+    VkFormatProperties p{};
+    vk::p_vkGetPhysicalDeviceFormatProperties(vk_physical(), format, &p);
+    const bool ok = (p.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) != 0;
+    if (i < 256 && known[i].exchange(ok ? 1 : 2) == 0 && !ok)
+        log("nvn/vk: vertex format %d not supported by this GPU", int(format));
+    return ok;
 }
 
 bool bc_host_decode(uint32_t nvn_format) {
