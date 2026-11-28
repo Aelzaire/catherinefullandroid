@@ -35,6 +35,9 @@ static volatile LONG64 audio_sample_origin;
 // IAudioOut request for a while, from the 600th appended buffer, to see what precedes the silent ones.
 static volatile LONG audio_trace_appends, audio_trace_events;
 static int audio_trace_on(void) {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("CATHERINE_AUDIO_TRACE") != NULL;  // opt-in diagnostic now
+    if (!enabled) return 0;
     const LONG appends = InterlockedCompareExchange(&audio_trace_appends, 0, 0);
     return appends >= 600 && InterlockedCompareExchange(&audio_trace_events, 0, 0) < 1500;
 }

@@ -35,6 +35,19 @@ bool image_supported(VkImageCreateInfo& ci, uint32_t nvn_format) {
                ci.extent.width <= p.maxExtent.width && ci.extent.height <= p.maxExtent.height &&
                ci.extent.depth <= p.maxExtent.depth;
     };
+    {   // Diagnostic (Android black carpet, 2026-11-28): sampled formats the GPU cannot filter linearly.
+        static std::map<int, bool> filter_checked;
+        if ((ci.usage & VK_IMAGE_USAGE_SAMPLED_BIT) && !filter_checked[int(ci.format)]) {
+            filter_checked[int(ci.format)] = true;
+            VkFormatProperties fp{};
+            p_vkGetPhysicalDeviceFormatProperties(vk_physical(), ci.format, &fp);
+            const VkFormatFeatureFlags f = fp.optimalTilingFeatures;
+            if (!(f & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) || !(f & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
+                log("nvn/vk: format %#x (Vulkan %d): sampled %d, linear filter %d", nvn_format, int(ci.format),
+                    int((f & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0),
+                    int((f & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0));
+        }
+    }
     if (ok()) return true;
     static std::map<std::pair<uint32_t, uint32_t>, bool> logged;
     const VkImageUsageFlags wanted = ci.usage;

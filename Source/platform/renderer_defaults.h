@@ -30,7 +30,7 @@ static const char *const catherine_renderer_defaults[][2] = {
         // NX_SUBMIT_CHUNK_DRAWS=0 and NX_FIFO=1 were tried on the Thor (2026-11-28): 42 fps instead of ~52, because
         // unchunked submits turn on async CPU compute (7.5 ms fence waits per frame). Keep the Android defaults.
         // GPU timestamps (busy ms/frame and the GPU clock) every 60 presents, to tell GPU-bound from sync-bound.
-        {"NX_GPU_PROFILE", "3"},
+        // NX_GPU_PROFILE=3 (GPU busy time and clock per 60 presents) is available through catherine-env.txt.
 #endif
         {"NX_CPU_ASYNC", "1"},
         {"NX_CPU_MORPH", "1"},

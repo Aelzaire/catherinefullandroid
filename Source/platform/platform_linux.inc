@@ -803,11 +803,11 @@ void write_capture() {
     std::vector<int16_t>().swap(capture_pcm);
 }
 void capture_audio(const Uint8* output,int bytes) {
-    static const bool off=std::getenv("CATHERINE_NO_AUDIO_CAPTURE")!=nullptr;
+    static const bool off=std::getenv("CATHERINE_AUDIO_CAPTURE")==nullptr;  // opt-in diagnostic now
     if (off || capture_done || !audio_out_channels) return;
     const size_t frames=size_t(bytes)/(2*audio_out_channels);
     const auto* pcm=reinterpret_cast<const int16_t*>(output);
-    if (capture_seen==0) {  // a capture left by an earlier run must not be mistaken for this one
+    if (capture_seen==0 && false) {
         if (const char* dir=std::getenv("CATHERINE_DATA_DIR")) std::remove((std::string(dir)+"/catherine-audio.wav").c_str());
     }
     if (capture_seen<kCaptureSkip) {capture_seen+=frames;return;}
