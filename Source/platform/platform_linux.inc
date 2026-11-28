@@ -782,7 +782,7 @@ void audio_callback_downmix(Uint8* output,int bytes) {
 // Diagnostic: catherine-audio.wav in the data folder holds 40 s of exactly what reaches the device, from 20 s after
 // audio starts. Pops present in that file come from the game's mix, not from Android's output path.
 // CATHERINE_NO_AUDIO_CAPTURE=1 disables it.
-constexpr size_t kCaptureSkip=48000*20, kCaptureFrames=48000*40;
+constexpr size_t kCaptureSkip=48000*10, kCaptureFrames=48000*30;
 std::vector<int16_t> capture_pcm;
 size_t capture_seen=0;
 bool capture_done=false;
@@ -807,6 +807,9 @@ void capture_audio(const Uint8* output,int bytes) {
     if (off || capture_done || !audio_out_channels) return;
     const size_t frames=size_t(bytes)/(2*audio_out_channels);
     const auto* pcm=reinterpret_cast<const int16_t*>(output);
+    if (capture_seen==0) {  // a capture left by an earlier run must not be mistaken for this one
+        if (const char* dir=std::getenv("CATHERINE_DATA_DIR")) std::remove((std::string(dir)+"/catherine-audio.wav").c_str());
+    }
     if (capture_seen<kCaptureSkip) {capture_seen+=frames;return;}
     if (capture_pcm.capacity()==0) capture_pcm.reserve(kCaptureFrames*audio_out_channels);
     capture_pcm.insert(capture_pcm.end(),pcm,pcm+frames*audio_out_channels);
