@@ -29,4 +29,11 @@
     <TrimmerRootAssembly Include="libcatherine_shaders" />
     <Reference Include="../asset_setup/vendor/lib/*.dll" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The game reserves fixed guest address ranges (0x1000000000-0x3200000000, 0x7000000000) and phones have a 39-bit
+         address space, so the GC must not reserve tens of GB at start (it defaults to a multiple of the RAM). A hard
+         limit shrinks its reservation to a few times the limit. -->
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="805306368" />
+    <RuntimeHostConfigurationOption Include="System.GC.Concurrent" Value="false" />
+  </ItemGroup>
 </Project>

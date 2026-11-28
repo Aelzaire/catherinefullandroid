@@ -775,7 +775,7 @@ static void load(const char *name,uint64_t base,size_t size) {
         FILE *f=NULL;
         if(!fopen_s(&f,name,"rb") && f) {ok=fread(p,1,size,f)==size;fclose(f);}
     }
-    if(!ok){fprintf(stderr,"Could not load %s%s%s\n",name,packed?": ":"",packed?asset_pak_error():"");exit(2);}
+    if(!ok){fprintf(stderr,"Could not load %s%s%s\n",name,!p?": its guest address range is already in use":packed?": ":"",p&&packed?asset_pak_error():"");exit(2);}
 }
 #ifdef _WIN32
 int main(void) {

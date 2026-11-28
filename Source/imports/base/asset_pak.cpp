@@ -31,6 +31,7 @@
 #include <chrono>
 #ifdef __ANDROID__
 #include <dlfcn.h>
+#include <sys/mman.h>
 #endif
 #ifdef _WIN32
 #include "asset_setup_impl.h"
@@ -215,6 +216,24 @@ void open_archive(State& s,const wchar_t* supplied,const char* native_path){
 // libcatherine_shaders.so (Source/shader_translator_android) writes the relocated module images and the RomFS layout
 // to <data>/dump-assets once per game folder, then translates the game's shaders into <data>/shader-cache in the
 // background, the cache that catherine_translate_shader reads.
+// The guest's fixed address ranges (host.c: heap 0x1000000000, alias 0x2000000000, stack and TLS 0x3000000000-
+// 0x3100001000, modules 0x7000000000) are reserved only after assets open. Phones have a 39-bit (512 GB) address
+// space, so the .NET runtime's first start in prepare() could put its GC reservation over them. Hold them with
+// inaccessible placeholders until the runtime has started, then hand them back.
+struct GuestRangeHold{
+    std::vector<std::pair<void*,size_t>> held;
+    GuestRangeHold(){
+        const std::pair<uint64_t,uint64_t> ranges[]={{0x1000000000ull,0x3200000000ull},{0x7000000000ull,0x7006000000ull}};
+        for(auto [first,end]:ranges)for(uint64_t a=first;a<end;a+=1ull<<30){
+            const size_t n=size_t(std::min<uint64_t>(end-a,1ull<<30));
+            void* p=mmap(reinterpret_cast<void*>(a),n,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE|MAP_FIXED_NOREPLACE,-1,0);
+            if(p==MAP_FAILED)continue;
+            if(p!=reinterpret_cast<void*>(a)){munmap(p,n);continue;}
+            held.emplace_back(p,n);
+        }
+    }
+    ~GuestRangeHold(){for(auto [p,n]:held)munmap(p,n);}
+};
 void open_dump(State& s,const char* game){
     using Prepare=int(*)(const char*,const char*,char**);
     using Bake=int(*)(const char*,const char*,const char*,int);
@@ -228,7 +247,9 @@ void open_dump(State& s,const char* game){
     const std::string out=(catherine_data_root()/"dump-assets").string();
     std::fprintf(stderr,"assets: game folder %s\n",game);
     char* error=nullptr;
-    if(!prepare(game,out.c_str(),&error)){
+    int prepared;
+    {GuestRangeHold hold;prepared=prepare(game,out.c_str(),&error);}
+    if(!prepared){
         std::string why=error?error:"unknown error";
         if(error)release(error);
         fail("The selected game folder cannot be used: "+why);
