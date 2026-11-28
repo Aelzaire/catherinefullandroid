@@ -318,6 +318,16 @@ const ShaderInfo* shader_for(uint64_t code_host, uint64_t control) {
     }
     std::vector<uint32_t> words(bytes.size() / 4);
     std::memcpy(words.data(), bytes.data(), bytes.size());
+    if (k.resources.find(hash) == k.resources.end()) {
+        // A shader translated after the asset setup (the runtime translator's <hash>.spv and <hash>.resources, copied
+        // beside the others, e.g. on Android where the game cannot run the translator): its record has no results.tsv row.
+        std::string text;
+        if (read_whole(dir + hash + ".resources", text)) {
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+            log("nvn: shader %s: resources from %s%s.resources", hash.c_str(), dir.c_str(), hash.c_str());
+            k.resources[hash] = std::move(text);
+        }
+    }
     auto res = k.resources.find(hash);
     auto info = std::make_unique<ShaderInfo>();
     std::string error;
