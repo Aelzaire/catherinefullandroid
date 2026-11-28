@@ -32,6 +32,16 @@ Everything from the PC port (60 FPS, the in-game PC options menu, local co-op, u
   between your Switch and Android.
 - Sleep/wake and app switching keep the game running.
 
+## Screenshots
+
+Captured on an AYN Thor.
+
+| | |
+| --- | --- |
+| ![The pink start screen](screenshots/android/start-screen.webp)<br>Start screen | ![The in-game Back menu](screenshots/android/in-game-menu.webp)<br>In-game Back menu |
+| ![Xbox button prompts in the options](screenshots/android/xbox-prompts.webp)<br>Xbox prompt style | ![Switch prompts and 60 FPS in the display options](screenshots/android/switch-prompts-60fps.webp)<br>Switch prompts, 60 FPS |
+| ![The title screen](screenshots/android/title-screen.webp)<br>Title screen | |
+
 ## Required game version
 
 Only this exact release works:

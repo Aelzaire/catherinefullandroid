@@ -4,6 +4,7 @@
 !/.gitattributes
 !/.github/
 !/README.md
+!/screenshots/
 !/AGENTS.md
 !/build.py
 !/global.json
