@@ -285,8 +285,8 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
 void controller_art_identify(GpuImage &image, uint8_t *blocks, size_t size) {
     image.controller_art_id = 0;
     image.controller_art_version = 0;
-#ifndef CATHERINE_HIGH_REFRESH_BUILD
-    return;
+#if !defined(CATHERINE_HIGH_REFRESH_BUILD) || defined(__ANDROID__)
+    return;  // Android: keep the Switch release's own prompt artwork (the PC port's redrawn art is not used)
 #endif
     if (!supported(image, size))
         return;

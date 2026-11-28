@@ -57,9 +57,11 @@ static void audio_release(void *tag) {
     {
         const uint64_t now = audio_now_ns();
         const uint64_t period = (uint64_t)InterlockedCompareExchange(&audio_buffer_frames, 0, 0) * 1000000000ull / 48000;
-        uint64_t due = audio_last_due + period;
+        // 0.85 of a buffer apart: enough that the game's 16.7 ms poll never finds two, while releases keep up
+        // with the device (a full buffer apart, held up to 4 back, let the queue run dry: rare host underruns).
+        uint64_t due = audio_last_due + period * 85 / 100;
         if (due < now || InterlockedCompareExchange(&audio_flushing, 0, 0)) due = now;
-        if (due > now + 4 * period) due = now + 4 * period;  // never hold one back for long (flush, pause)
+        if (due > now + period) due = now + period;
         audio_last_due = due;
         completed_due[completed_count] = due;
     }
