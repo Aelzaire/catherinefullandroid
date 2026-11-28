@@ -16,6 +16,15 @@ static int audio_initialized;
 #endif
 static SRWLOCK audio_lock = SRWLOCK_INIT;
 static uint64_t completed_audio[32];
+#if defined(__ANDROID__)
+// Android releases buffers in bursts (the device pulls ~20 ms at a time), so the game's 60 Hz output loop often found
+// two released at once, mixed both immediately, and the second came out silent: its mixer holds about one buffer
+// ahead (trace 2026-11-28). The Switch releases one buffer per buffer length; do the same by giving each release a
+// due time at least one buffer length after the previous one.
+static uint64_t completed_due[32], audio_last_due;
+static volatile LONG audio_buffer_frames = 1024, audio_flushing;
+static uint64_t audio_now_ns(void) { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (uint64_t)t.QuadPart; }
+#endif
 static unsigned completed_count, audio_pending_count;
 static uint32_t audio_device_channels;
 static volatile LONG audio_native, audio_state = 1, audio_volume_bits = 0x3f800000;
@@ -44,6 +53,17 @@ static int audio_trace_command(unsigned command) { (void)command; return 0; }
 #endif
 static void audio_release(void *tag) {
     AcquireSRWLockExclusive(&audio_lock);
+#if defined(__ANDROID__)
+    {
+        const uint64_t now = audio_now_ns();
+        const uint64_t period = (uint64_t)InterlockedCompareExchange(&audio_buffer_frames, 0, 0) * 1000000000ull / 48000;
+        uint64_t due = audio_last_due + period;
+        if (due < now || InterlockedCompareExchange(&audio_flushing, 0, 0)) due = now;
+        if (due > now + 4 * period) due = now + 4 * period;  // never hold one back for long (flush, pause)
+        audio_last_due = due;
+        completed_due[completed_count] = due;
+    }
+#endif
     completed_audio[completed_count++] = (uint64_t)(uintptr_t)tag;
     SetEvent(output_event);
     ReleaseSRWLockExclusive(&audio_lock);
@@ -166,7 +186,13 @@ static void audio_control(uint32_t *message, unsigned command, unsigned payload,
     case 2:
         if (!InterlockedExchange(&audio_state, 1) && native) {
             host_audio_set_running(0);
+#if defined(__ANDROID__)
+            InterlockedExchange(&audio_flushing, 1);
+#endif
             host_audio_flush();
+#if defined(__ANDROID__)
+            InterlockedExchange(&audio_flushing, 0);
+#endif
         }
         break;
     case 4:
@@ -186,7 +212,13 @@ static void audio_control(uint32_t *message, unsigned command, unsigned payload,
     case 11:
         if (native && !InterlockedCompareExchange(&audio_state, 0, 0) && audio_active_buffers()) {
             host_audio_set_running(0);
+#if defined(__ANDROID__)
+            InterlockedExchange(&audio_flushing, 1);
+#endif
             value = host_audio_flush();
+#if defined(__ANDROID__)
+            InterlockedExchange(&audio_flushing, 0);
+#endif
             host_audio_set_running(1);
         }
         break;
@@ -232,6 +264,8 @@ static void audio_append(uint32_t *message, unsigned payload, unsigned descripto
         if (audio_pcm(message, descriptor, &samples, &size)) {
 #if defined(__ANDROID__)
             InterlockedIncrement(&audio_trace_appends);
+            if (audio_device_channels && size / 2 / audio_device_channels)
+                InterlockedExchange(&audio_buffer_frames, (LONG)(size / 2 / audio_device_channels));
             if (audio_trace_on()) {
                 const int16_t *pcm = (const int16_t *)samples;
                 size_t nonzero = 0, count = size / 2, first = count;
@@ -260,13 +294,24 @@ static void audio_get_released(uint32_t *message, uint64_t address, uint64_t cap
         return;
     }
     AcquireSRWLockExclusive(&audio_lock);
-    const unsigned count = capacity / 8 > completed_count ? completed_count : (unsigned)(capacity / 8);
+    unsigned ready = completed_count;
+#if defined(__ANDROID__)
+    {
+        const uint64_t now = audio_now_ns();
+        ready = 0;
+        while (ready < completed_count && completed_due[ready] <= now) ++ready;
+    }
+#endif
+    const unsigned count = capacity / 8 > ready ? ready : (unsigned)(capacity / 8);
     // The SDK's singular GetReleasedAudioOutBuffer reads its output slot even when count is zero.
     if (capacity > (uint64_t)count * 8)
         memset((void *)(uintptr_t)(address + (uint64_t)count * 8), 0, (size_t)(capacity - (uint64_t)count * 8));
     if (count) {
         memcpy((void *)(uintptr_t)address, completed_audio, count * 8);
         memmove(completed_audio, completed_audio + count, (completed_count - count) * 8);
+#if defined(__ANDROID__)
+        memmove(completed_due, completed_due + count, (completed_count - count) * 8);
+#endif
         completed_count -= count;
         audio_pending_count -= count;
     }
