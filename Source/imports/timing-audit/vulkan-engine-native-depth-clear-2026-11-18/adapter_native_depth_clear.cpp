@@ -225,6 +225,66 @@ uint64_t kernel_alloc(uint64_t size,uint64_t) {
     return reinterpret_cast<uint64_t>(p);
 }
 }
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+namespace {
+// Android Dynamic Performance Framework (APerformanceHint, API 33+), looked up at run time so the APK still loads on
+// older Android. The frame threads form one hint session; each present reports how long the frame's work took
+// against the 60 fps budget, so the CPU governor clocks up for the game instead of guessing from average load.
+struct AndroidHint {
+    void* (*get_manager)() = nullptr;
+    void* (*create)(void*, const int32_t*, size_t, int64_t) = nullptr;
+    void (*close)(void*) = nullptr;
+    int (*report)(void*, int64_t) = nullptr;
+    int (*update_target)(void*, int64_t) = nullptr;
+    std::mutex lock;
+    std::vector<int32_t> tids;
+    void* manager = nullptr;
+    void* session = nullptr;
+    bool loaded = false, usable = false, logged = false;
+    int64_t target = 16'666'667;
+    bool load() {
+        if (loaded) return usable;
+        loaded = true;
+        if (std::getenv("CATHERINE_NO_ADPF")) return false;
+        void* lib = dlopen("libandroid.so", RTLD_NOW);
+        if (!lib) return false;
+        get_manager = reinterpret_cast<void* (*)()>(dlsym(lib, "APerformanceHint_getManager"));
+        create = reinterpret_cast<void* (*)(void*, const int32_t*, size_t, int64_t)>(dlsym(lib, "APerformanceHint_createSession"));
+        close = reinterpret_cast<void (*)(void*)>(dlsym(lib, "APerformanceHint_closeSession"));
+        report = reinterpret_cast<int (*)(void*, int64_t)>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
+        update_target = reinterpret_cast<int (*)(void*, int64_t)>(dlsym(lib, "APerformanceHint_updateTargetWorkDuration"));
+        if (get_manager && create && close && report) manager = get_manager();
+        usable = manager != nullptr;
+        std::fprintf(stderr, "ADPF: performance hints %s\n", usable ? "available" : "unavailable on this device");
+        return usable;
+    }
+    void rebuild() {  // API 33 has no setThreads: a new thread means a new session
+        if (session) close(session), session = nullptr;
+        if (!tids.empty()) session = create(manager, tids.data(), tids.size(), target);
+        std::fprintf(stderr, "ADPF: hint session for %zu frame threads %s\n", tids.size(), session ? "created" : "refused");
+    }
+};
+AndroidHint& android_hint() { static AndroidHint h; return h; }
+void android_hint_add_thread() {
+    auto& h = android_hint();
+    std::lock_guard guard(h.lock);
+    if (!h.load()) return;
+    const int32_t tid = int32_t(syscall(__NR_gettid));
+    if (std::find(h.tids.begin(), h.tids.end(), tid) != h.tids.end()) return;
+    h.tids.push_back(tid);
+    h.rebuild();
+}
+void android_hint_report(int64_t ns) {
+    auto& h = android_hint();
+    std::lock_guard guard(h.lock);
+    if (!h.session || ns <= 0) return;
+    if (h.report(h.session, ns) != 0 && !h.logged) h.logged = true, std::fprintf(stderr, "ADPF: report failed\n");
+}
+}
+#endif
 namespace nx::plat {
 void input_script(PadState&){} size_t touch_overlay(OverlayShape*,size_t){return 0;}
 void perf_hint_thread(){
@@ -285,7 +345,13 @@ void perf_hint_thread(){
         // Ignore small per-core turbo differences on otherwise uniform CPUs.
         if (!highest || uint64_t(highest) * 100 <= uint64_t(lowest) * 115) return fast;
         for (unsigned cpu = 0; cpu < CPU_SETSIZE; ++cpu)
+#if defined(__ANDROID__)
+            // Phones have one prime core above the big cluster (8 Gen 2: 3.36 vs 2.8 GHz); 90% would pin every
+            // frame thread onto that single core. Keep the prime and big clusters, drop only the little one.
+            if (uint64_t(speeds[cpu]) * 100 >= uint64_t(highest) * 75) CPU_SET(cpu, &fast);
+#else
             if (uint64_t(speeds[cpu]) * 100 >= uint64_t(highest) * 90) CPU_SET(cpu, &fast);
+#endif
         return fast;
     }();
     cpu_set_t allowed, selected;
@@ -293,9 +359,17 @@ void perf_hint_thread(){
         CPU_AND(&selected, &performance, &allowed);
         if (CPU_COUNT(&selected)) sched_setaffinity(0, sizeof selected, &selected);
     }
+#if defined(__ANDROID__)
+    android_hint_add_thread();
+#endif
 #endif
 }
-void perf_hint_frame(int64_t){} void frame_thread_tick(int){}
+#if defined(__ANDROID__)
+void perf_hint_frame(int64_t ns){android_hint_report(ns);}
+#else
+void perf_hint_frame(int64_t){}
+#endif
+void frame_thread_tick(int){}
 void thread_counters(uint64_t& n,long f[2],long s[2]){n=0;f[0]=f[1]=s[0]=s[1]=0;}
 uint64_t memguard_overlap_ns(uint64_t,uint64_t){return 0;}
 bool write_watch_add(uint64_t,uint64_t){return false;} bool write_watch_take(uint64_t){return true;} void write_watch_remove(uint64_t){}

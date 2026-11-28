@@ -166,6 +166,26 @@ int main(int argc, char **argv) {
     mkdir(executable, 0700);
     setenv("CATHERINE_DATA_DIR", executable, 1);
     { extern void catherine_android_log_init(const char *); catherine_android_log_init(executable); }
+    {   // Optional catherine-env.txt in the data folder: KEY=VALUE lines (KEY= unsets), for testing settings
+        // on a device without a rebuild. They win over the built-in renderer defaults.
+        char path[4200];
+        snprintf(path, sizeof path, "%s/catherine-env.txt", executable);
+        FILE *env = fopen(path, "r");
+        char line[512];
+        while (env && fgets(line, sizeof line, env)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char *eq = strchr(line, '=');
+            if (line[0] == '#' || !eq || eq == line) continue;
+            *eq = 0;
+            if (eq[1]) setenv(line, eq + 1, 1), fprintf(stderr, "catherine-env.txt: %s=%s\n", line, eq + 1);
+            else unsetenv(line), fprintf(stderr, "catherine-env.txt: %s unset\n", line);
+            // Remember it so the defaults below cannot bring it back.
+            char mark[600];
+            snprintf(mark, sizeof mark, "CATHERINE_ENVFILE_%s", line);
+            setenv(mark, "1", 1);
+        }
+        if (env) fclose(env);
+    }
     if (!getenv("CATHERINE_NO_PROFILER")) { extern void catherine_android_profiler_start(void); catherine_android_profiler_start(); }
     fprintf(stderr, "Catherine Android: data folder %s\n", executable);
 #else
@@ -278,8 +298,14 @@ int main(int argc, char **argv) {
         fputs("Could not isolate the session save.\n", stderr);
         return 2;
     }
-    for (size_t i = 0; i < sizeof(catherine_renderer_defaults) / sizeof(catherine_renderer_defaults[0]); ++i)
+    for (size_t i = 0; i < sizeof(catherine_renderer_defaults) / sizeof(catherine_renderer_defaults[0]); ++i) {
+#if defined(__ANDROID__)
+        char mark[600];
+        snprintf(mark, sizeof mark, "CATHERINE_ENVFILE_%s", catherine_renderer_defaults[i][0]);
+        if (getenv(mark)) continue;
+#endif
         setenv(catherine_renderer_defaults[i][0], catherine_renderer_defaults[i][1], 0);
+    }
     const char *geometry = getenv("NX_WATCHED_GEOMETRY");
     if (geometry && (geometry[0] == '1' || geometry[0] == '2') && !geometry[1])
         setenv("NX_LINEAR_HEAP_WRITE_WATCH", "1", 0);
