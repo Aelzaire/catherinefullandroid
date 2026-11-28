@@ -1,6 +1,13 @@
 #pragma once
 
 static const char *const catherine_renderer_defaults[][2] = {
+#if defined(__ANDROID__)
+        // Android: "pipelined fences" (the upstream Android/tiler configuration with 150-draw chunks). The game's
+        // syncs no longer wait on the GPU; only compute write-backs wait, for the first part of a split submit, so the
+        // CPU prepares the next frame while the GPU draws this one. Listed first: the first setting of a name wins.
+        {"NX_ASYNC_GPU", "0"},
+        {"NX_PIPELINED", "2"},
+#endif
         {"CATHERINE_Q1_NATIVE_SEMAPHORES", "1"},
         {"CATHERINE_FAST_NVN_DRIVER", "1"},
         {"CATHERINE_NVN_ATTACHMENT_BARRIERS", "1"},
