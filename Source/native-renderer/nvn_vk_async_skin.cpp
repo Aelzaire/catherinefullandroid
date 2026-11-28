@@ -857,6 +857,20 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         log("nvn/vk: new window: surface and swapchain re-made");
         if (!make_surface()) return;
     }
+#ifdef __ANDROID__
+    // Android scales a swapchain to its surface without reporting it out of date, so a surface that grew after the
+    // swapchain was made (system bars hidden again after a resume) showed it slightly squashed. Check twice a second.
+    static unsigned extent_check = 0;
+    if (g_swapchain && ++extent_check % 30 == 0) {
+        VkSurfaceCapabilitiesKHR caps{};
+        if (p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps) == VK_SUCCESS &&
+            caps.currentExtent.width != UINT32_MAX && caps.currentExtent.width && caps.currentExtent.height &&
+            (caps.currentExtent.width != g_sc_current.width || caps.currentExtent.height != g_sc_current.height)) {
+            log("nvn/vk: surface size changed: swapchain re-made");
+            make_swapchain();
+        }
+    }
+#endif
     if (!g_swapchain && !make_swapchain()) return;
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;

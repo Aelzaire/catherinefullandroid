@@ -56,6 +56,15 @@ std::atomic<uint64_t> drawable_size{0};
 std::atomic<bool> minimized{false};
 #if defined(__ANDROID__)
 std::atomic<bool> android_backgrounded{false};  // set from SDL's Java thread as the app pauses (event watch)
+std::atomic<bool> android_menu{false};          // the in-game menu (CatherineActivity) is open: hold the game
+float android_refresh=120;
+// The refresh request belongs to one ANativeWindow, so a new window after a resume asks again.
+void request_android_refresh(ANativeWindow* native) {
+    using SetFrameRate=int32_t(*)(ANativeWindow*,float,int8_t);
+    static auto set_rate=reinterpret_cast<SetFrameRate>(dlsym(RTLD_DEFAULT,"ANativeWindow_setFrameRate"));   // API 30+
+    const int r=set_rate?set_rate(native,android_refresh,0):-1;
+    std::fprintf(stderr,"Requested %.0f Hz display refresh (%d)\n",android_refresh,r);
+}
 #endif
 std::atomic<uint64_t> presented_frames{0};
 struct WindowMode {
@@ -465,11 +474,8 @@ extern "C" int catherine_linux_run(int (*guest)()) {
         if (SDL_GetWindowWMInfo(window,&wm) && wm.info.android.window) {
             float best=0;
             for (int i=0,n=SDL_GetNumDisplayModes(0);i<n;++i) {SDL_DisplayMode m{};if(!SDL_GetDisplayMode(0,i,&m)&&m.refresh_rate>best)best=float(m.refresh_rate);}
-            if (best<60) best=120;
-            using SetFrameRate=int32_t(*)(ANativeWindow*,float,int8_t);
-            auto set_rate=reinterpret_cast<SetFrameRate>(dlsym(RTLD_DEFAULT,"ANativeWindow_setFrameRate"));   // API 30+
-            const int r=set_rate?set_rate(wm.info.android.window,best,0):-1;
-            std::fprintf(stderr,"Requested %.0f Hz display refresh (%d)\n",best,r);
+            android_refresh=best<60?120:best;
+            request_android_refresh(wm.info.android.window);
         }
     }
 #endif
@@ -732,13 +738,17 @@ uint64_t window_generation() {
     ANativeWindow* current=native_window();
     ANativeWindow* seen=android_window.load();
     if (current && current!=seen && android_window.compare_exchange_strong(seen,current)) {
-        if (seen) std::fprintf(stderr,"Android window replaced (back from the background)\n");
+        if (seen) {
+            std::fprintf(stderr,"Android window replaced (back from the background)\n");
+            request_android_refresh(current);
+        }
         android_generation.fetch_add(1);
     }
     return android_generation.load();
 }
 bool window_minimized() {
-    return android_backgrounded.load() || !native_window() || (window && (SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED));
+    return android_backgrounded.load() || android_menu.load() || !native_window() ||
+           (window && (SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED));
 }
 #else
 uint64_t window_generation() {return 1;}
@@ -1000,6 +1010,15 @@ extern "C" int catherine_guest_precise_sleep(int64_t ns) {
     return 1;
 }
 extern "C" int catherine_multiplayer_available() {return connected_player_count()>=2;}
+#if defined(__ANDROID__)
+// CatherineActivity's menu (apk/src/com/catherine/port/CatherineActivity.java).
+extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeMenuOpen(JNIEnv*,jclass,jboolean open) {
+    android_menu.store(open!=JNI_FALSE);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeFreezeSaves(JNIEnv*,jclass) {
+    catherine_linux_freeze_saves();
+}
+#endif
 
 // Switch rumble from the game (ipc-dev.c, SendVibrationValue/s): low/high-band amplitudes per player and side,
 // played on a worker so the guest never waits. Controllers that rumble get it through SDL; on Android player 1's
