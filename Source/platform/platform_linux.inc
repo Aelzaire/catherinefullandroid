@@ -878,8 +878,10 @@ bool audio_open(AudioDone done,uint32_t channels) {
     desired.channels=channels;
 #endif
 #if defined(__ANDROID__)
-    // Android output (AAudio/OpenSL) underruns with 10 ms periods while the game is busy; use ~43 ms.
-    desired.samples=2048;
+    // 512-frame periods, as on PC. 2048 made the host take two of the game's 1024-frame buffers at once every
+    // 43 ms; the game's mixer could not refill that fast and sent whole 1024-frame buffers of silence (the pops,
+    // found in catherine-audio.wav 2026-11-28).
+    desired.samples=512;
 #else
     desired.samples=512;
 #endif
