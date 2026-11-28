@@ -417,7 +417,29 @@ static void wait_guest_objects(Cpu *c) {
     // A ready handle and a zero timeout take precedence over a pending cancellation.
     int64_t ns = (int64_t)c->x[3];
     DWORD result = unique ? WaitForMultipleObjects(unique, handles, FALSE, 0) : WAIT_TIMEOUT;
+#ifndef _WIN32
+    // Linux/Android: nanosecond deadlines (the game's audio engine paces itself with these waits).
     if (result == WAIT_TIMEOUT && ns != 0) {
+        LARGE_INTEGER t0; QueryPerformanceCounter(&t0);
+        const uint64_t deadline_ns = ns > 0 ? (uint64_t)t0.QuadPart + (uint64_t)ns : 0;
+        for (;;) {
+            if (InterlockedExchange(&cancelled_waits[thread_slot], 0)) {
+                c->x[0] = 0xec01;
+                goto wait_done;
+            }
+            LARGE_INTEGER t; QueryPerformanceCounter(&t);
+            const uint64_t now = (uint64_t)t.QuadPart;
+            if (deadline_ns && now >= deadline_ns) { result = WAIT_TIMEOUT; break; }
+            result = WaitForMultipleObjectsNs(unique, handles, deadline_ns ? (int64_t)(deadline_ns - now) : -1, TRUE);
+            if (result == WAIT_IO_COMPLETION) { result = WAIT_TIMEOUT; continue; }
+            if (result == WAIT_TIMEOUT && !deadline_ns) continue;
+            break;
+        }
+    }
+    if (0) {
+#else
+    if (result == WAIT_TIMEOUT && ns != 0) {
+#endif
         uint64_t deadline = ns > 0 ? GetTickCount64() + ((uint64_t)ns + 999999) / 1000000 : 0;
         for (;;) {
             if (InterlockedExchange(&cancelled_waits[thread_slot], 0)) {

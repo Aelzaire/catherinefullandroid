@@ -79,6 +79,7 @@ BOOL DuplicateHandle(HANDLE source, HANDLE handle, HANDLE target, HANDLE *copy,
                      DWORD access, BOOL inherit, DWORD flags);
 DWORD QueueUserAPC(void (*callback)(ULONG_PTR), HANDLE thread, ULONG_PTR argument);
 DWORD WaitForMultipleObjectsEx(DWORD count, const HANDLE *handles, BOOL all, DWORD ms, BOOL alertable);
+DWORD WaitForMultipleObjectsNs(DWORD count, const HANDLE *handles, int64_t ns, BOOL alertable);
 DWORD SleepEx(DWORD ms, BOOL alertable);
 void *ConvertThreadToFiber(void *argument);
 void *CreateFiber(size_t stack, void (*entry)(void *), void *argument);

@@ -6,6 +6,7 @@
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/random.h>
+#include <sys/prctl.h>
 #include <ucontext.h>
 #include "heap_watch_linux.inc"
 
@@ -274,6 +275,9 @@ static void *run_thread(void *argument) {
     running_thread = thread;
 #if defined(__ANDROID__)
     android_prefer_big_cores();
+    // Android's default 50 us timer slack (more in some cgroups) stretches every guest timed wait; the game's audio
+    // engine paces itself with them and fell ~6% short of 48 kHz (whole silent 1024-frame buffers, 2026-11-28).
+    prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
 #endif
     pthread_mutex_lock(&thread->start_lock);
     while (!thread->started) pthread_cond_wait(&thread->start_signal, &thread->start_lock);
@@ -341,6 +345,54 @@ DWORD WaitForMultipleObjectsEx(DWORD count, const HANDLE *handles, BOOL all, DWO
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) return WAIT_FAILED;
         if (!ready && timeout == INT_MAX && GetTickCount64() < deadline) continue;
+        if (!ready) return WAIT_TIMEOUT;
+        BOOL consumed_elsewhere = FALSE;
+        for (DWORD i = 0; i < count; ++i) {
+            if (!(fds[i].revents & POLLIN)) continue;
+            if (!handles[i]->auto_reset) return WAIT_OBJECT_0 + i;
+            eventfd_t value;
+            int result;
+            do result = eventfd_read(fds[i].fd, &value); while (result < 0 && errno == EINTR);
+            if (result == 0) return WAIT_OBJECT_0 + i;
+            if (errno != EAGAIN) return WAIT_FAILED;
+            consumed_elsewhere = TRUE;
+        }
+        if (alertable && (fds[count].revents & POLLIN)) {
+            clear_notification(fds[count].fd);
+            return WAIT_IO_COMPLETION;
+        }
+        if (consumed_elsewhere) continue;
+        return WAIT_FAILED;
+    }
+}
+
+// Nanosecond-precision variant for guest timed waits (ns < 0: no timeout). WaitForMultipleObjectsEx's millisecond
+// deadline rounds a guest's 5.33 ms wait up to 6-7 ms.
+DWORD WaitForMultipleObjectsNs(DWORD count, const HANDLE *handles, int64_t ns, BOOL alertable) {
+    if (count > MAXIMUM_WAIT_OBJECTS) return WAIT_FAILED;
+    struct pollfd fds[MAXIMUM_WAIT_OBJECTS + 1];
+    for (DWORD i = 0; i < count; ++i) fds[i] = (struct pollfd){handles[i]->fd, POLLIN, 0};
+    if (alertable) {
+        HANDLE thread = GetCurrentThread();
+        if (!thread) return WAIT_FAILED;
+        fds[count] = (struct pollfd){thread->interrupted_fd, POLLIN, 0};
+    }
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    const uint64_t begin = (uint64_t)start.tv_sec * 1000000000ull + (uint64_t)start.tv_nsec;
+    for (;;) {
+        struct timespec now_ts, wait_ts, *timeout = NULL;
+        if (ns >= 0) {
+            clock_gettime(CLOCK_MONOTONIC, &now_ts);
+            const uint64_t now = (uint64_t)now_ts.tv_sec * 1000000000ull + (uint64_t)now_ts.tv_nsec;
+            const uint64_t left = now - begin < (uint64_t)ns ? (uint64_t)ns - (now - begin) : 0;
+            wait_ts.tv_sec = (time_t)(left / 1000000000ull);
+            wait_ts.tv_nsec = (long)(left % 1000000000ull);
+            timeout = &wait_ts;
+        }
+        int ready = ppoll(fds, count + alertable, timeout, NULL);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) return WAIT_FAILED;
         if (!ready) return WAIT_TIMEOUT;
         BOOL consumed_elsewhere = FALSE;
         for (DWORD i = 0; i < count; ++i) {

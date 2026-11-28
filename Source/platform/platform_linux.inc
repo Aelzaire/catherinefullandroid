@@ -931,7 +931,15 @@ extern "C" void host_audio_set_volume(float volume) {
 }
 extern "C" int catherine_guest_precise_sleep(int64_t ns) {
     if(ns<=0)return 0;
+#if defined(__ANDROID__)
+    // Android wakes a sleeping thread 0.1-0.5 ms late; guest loops that pace themselves with sleeps (the audio
+    // engine) then run slow. Sleep short and finish the last 300 us by yielding.
+    const uint64_t end=monotonic_ns()+uint64_t(ns);
+    if(ns>300000)sleep_ns(ns-300000);
+    while(monotonic_ns()<end)sched_yield();
+#else
     sleep_ns(ns);
+#endif
     return 1;
 }
 extern "C" int catherine_multiplayer_available() {return connected_player_count()>=2;}
