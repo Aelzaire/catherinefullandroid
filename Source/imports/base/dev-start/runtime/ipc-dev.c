@@ -166,6 +166,34 @@ static uint32_t clock_snapshot(const uint32_t *message, unsigned payload, unsign
 #include "save_fs.inc"
 #include "audio_out.inc"
 
+#ifndef _WIN32
+// Switch HD rumble (nn::hid::VibrationValue: low-band amplitude/frequency, high-band amplitude/frequency) for the
+// host: Source/platform/platform_linux.inc plays it on the player's controller and, on Android, the device motor.
+// The handle packs type, NpadStyle, Npad id (player) and device index (left/right Joy-Con side).
+void catherine_host_vibration(unsigned player, unsigned side, float low, float high);
+static void vibration_value(uint32_t handle, const uint32_t *value) {
+    float v[4];
+    memcpy(v, value, sizeof v);
+    unsigned player = (handle >> 16) & 255;
+    if (player == 0x20) player = 0;  // handheld
+    catherine_host_vibration(player, (handle >> 24) & 1, v[0], v[2]);
+}
+// SendVibrationValues: X buffer 0 holds the handles, X buffer 1 the values.
+static void vibration_values(const uint32_t *m, unsigned descriptor) {
+    if (((m[0] >> 16) & 15) < 2) return;
+    const uint32_t *d = m + descriptor;
+    uint64_t address[2]; size_t size[2];
+    for (unsigned i = 0; i < 2; ++i, d += 2) {
+        address[i] = d[1] | ((uint64_t)((d[0] >> 12) & 15) << 32) | ((uint64_t)((d[0] >> 6) & 7) << 36);
+        size[i] = d[0] >> 16;
+    }
+    if (!address[0] || !address[1]) return;
+    size_t count = size[0] / 4 < size[1] / 16 ? size[0] / 4 : size[1] / 16;
+    for (size_t i = 0; i < count && i < 8; ++i)
+        vibration_value(((const uint32_t *)(uintptr_t)address[0])[i], (const uint32_t *)(uintptr_t)address[1] + i * 4);
+}
+#endif
+
 static int applet_command(uint32_t *message, unsigned object, unsigned command,
                           unsigned payload, unsigned descriptor, unsigned data_end) {
     uint32_t result = 0, child = 0, event = 0;
@@ -544,6 +572,10 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
         reply(m,0,301,0);
         m[2]=2;
     } else if (handle == HID && (command==201 || command==206) && !is_domain[session]) {
+#ifndef _WIN32
+        if (command==201 && payload+9<=pos+words) vibration_value(m[payload+4],m+payload+5);
+        else if (command==206) vibration_values(m,descriptor);
+#endif
         reply(m,0,0,0);
     } else if (handle == HID && command==205 && !is_domain[session]) {
         reply(m,0,0,1);

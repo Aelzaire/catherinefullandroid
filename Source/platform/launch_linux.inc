@@ -282,6 +282,14 @@ int main(int argc, char **argv) {
         if (!supplied && !restarted) return run_asset_setup(executable, argv);
         return asset_setup_error("Catherine requires an assets.pak containing the Vulkan shaders.");
     }
+#if defined(__ANDROID__)
+    {   // The start screen (LauncherActivity) reads this to know the game files opened; see its auto-start.
+        char marker[4200];
+        snprintf(marker, sizeof marker, "%s/.launch-ok", executable);
+        FILE *ok = fopen(marker, "w");
+        if (ok) fclose(ok);
+    }
+#endif
     if (chdir(executable)) { perror("Could not enter the executable directory"); return 2; }
     if (target) {
         CatherineDevLoadRequest request = {0};

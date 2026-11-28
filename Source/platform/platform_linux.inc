@@ -9,12 +9,15 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <condition_variable>
+#include <cmath>
 #include <vector>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
 #if defined(__ANDROID__)
 #include <SDL2/SDL_syswm.h>
 #include <android/native_window.h>
+#include <jni.h>
 #include <dlfcn.h>
 #endif
 #include <cairo/cairo.h>
@@ -519,10 +522,8 @@ extern "C" int catherine_linux_run(int (*guest)()) {
             if (event.type==SDL_CONTROLLERDEVICEREMOVED)
                 for (auto& controller:controllers)
                     if (controller && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))==event.cdevice.which) {
-                        {
-                            std::lock_guard lock(input_lock);
-                            controller_identity[&controller-controllers]={};
-                        }
+                        std::lock_guard lock(input_lock);  // the rumble worker uses controllers[] under it
+                        controller_identity[&controller-controllers]={};
                         SDL_GameControllerClose(controller);controller=nullptr;
                     }
             if (event.type==SDL_WINDOWEVENT) {
@@ -962,6 +963,86 @@ extern "C" int catherine_guest_precise_sleep(int64_t ns) {
     return 1;
 }
 extern "C" int catherine_multiplayer_available() {return connected_player_count()>=2;}
+
+// Switch rumble from the game (ipc-dev.c, SendVibrationValue/s): low/high-band amplitudes per player and side,
+// played on a worker so the guest never waits. Controllers that rumble get it through SDL; on Android player 1's
+// strength also drives the device's own motor (CatherineActivity.vibrate), which built-in handheld pads use.
+namespace {
+struct Rumble {
+    std::mutex lock;
+    std::condition_variable wake;
+    float low[2][2]{}, high[2][2]{};
+    bool dirty=false;
+    std::once_flag started;
+};
+Rumble rumble;
+uint16_t rumble_strength(float amplitude) {
+    return uint16_t(std::clamp(amplitude,0.f,1.f)*65535.f+0.5f);
+}
+#if defined(__ANDROID__)
+// 0 stops; 1-255 is VibrationEffect's amplitude. Weak Switch amplitudes are lifted so they can be felt on a phone
+// motor, and nearby levels are merged so a per-frame stream of values does not restart the effect constantly.
+int android_strength(float amplitude) {
+    if (amplitude<0.02f) return 0;
+    return std::clamp(int(48.f+std::min(amplitude,1.f)*207.f),1,255)/8*8+7;
+}
+void android_vibrate(int strength) {
+    auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+    if (!env || !activity) return;
+    jclass type=env->GetObjectClass(activity);
+    jmethodID method=type ? env->GetMethodID(type,"vibrate","(I)V") : nullptr;
+    if (method) env->CallVoidMethod(activity,method,jint(strength));
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (type) env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+}
+#endif
+void rumble_worker() {
+    std::array<uint32_t,2> sent{UINT32_MAX,UINT32_MAX};
+#if defined(__ANDROID__)
+    int device=-1;
+#endif
+    std::unique_lock guard(rumble.lock);
+    for (;;) {
+        rumble.wake.wait(guard,[]{return rumble.dirty;});
+        rumble.dirty=false;
+        float low[2],high[2];
+        for (unsigned p=0;p<2;++p) {
+            low[p]=std::max(rumble.low[p][0],rumble.low[p][1]);
+            high[p]=std::max(rumble.high[p][0],rumble.high[p][1]);
+        }
+        guard.unlock();
+        for (unsigned p=0;p<2;++p) {
+            const uint32_t value=(uint32_t(rumble_strength(low[p]))<<16)|rumble_strength(high[p]);
+            if (value==sent[p]) continue;
+            sent[p]=value;
+            std::lock_guard input(input_lock);
+            // A held value lasts until the game sends another, as on the Switch.
+            if (controllers[p]) SDL_GameControllerRumble(controllers[p],value>>16,value&0xffff,value?60000:0);
+        }
+#if defined(__ANDROID__)
+        const int strength=android_strength(std::max(low[0],high[0]));
+        if (strength!=device) {
+            device=strength;
+            android_vibrate(strength);
+        }
+#endif
+        guard.lock();
+    }
+}
+}  // namespace
+
+extern "C" void catherine_host_vibration(unsigned player,unsigned side,float low,float high) {
+    if (player>1 || !std::isfinite(low) || !std::isfinite(high)) return;
+    std::call_once(rumble.started,[]{std::thread(rumble_worker).detach();});
+    std::lock_guard guard(rumble.lock);
+    if (rumble.low[player][side&1]==low && rumble.high[player][side&1]==high) return;
+    rumble.low[player][side&1]=low;
+    rumble.high[player][side&1]=high;
+    rumble.dirty=true;
+    rumble.wake.notify_one();
+}
 extern "C" void catherine_pc_exit_game() {
     SDL_Event event{};
     event.type=SDL_QUIT;
