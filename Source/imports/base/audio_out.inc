@@ -1,3 +1,4 @@
+#include <stdarg.h>
 // The SDK mixes PCM into guest memory and submits it through IAudioOut. Keep the tag
 // pending until the Windows voice releases its copy of the samples.
 extern int host_audio_open(void (*done)(void *), uint32_t channels);
@@ -20,6 +21,27 @@ static uint32_t audio_device_channels;
 static volatile LONG audio_native, audio_state = 1, audio_volume_bits = 0x3f800000;
 static volatile LONG64 audio_sample_origin;
 
+#if defined(__ANDROID__)
+// Diagnostic (2026-11-28): the game sends a fully silent 1024-frame buffer every 9 or 19 buffers. Trace every
+// IAudioOut request for a while, from the 600th appended buffer, to see what precedes the silent ones.
+static volatile LONG audio_trace_appends, audio_trace_events;
+static int audio_trace_on(void) {
+    const LONG appends = InterlockedCompareExchange(&audio_trace_appends, 0, 0);
+    return appends >= 600 && InterlockedCompareExchange(&audio_trace_events, 0, 0) < 1500;
+}
+static void audio_trace(const char *format, ...) {
+    if (!audio_trace_on()) return;
+    InterlockedIncrement(&audio_trace_events);
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    char text[256];
+    va_list args; va_start(args, format); vsnprintf(text, sizeof text, format, args); va_end(args);
+    fprintf(stderr, "atrace %.3f %s\n", (double)now.QuadPart / 1e6, text);
+}
+static int audio_trace_command(unsigned command) { audio_trace("ipc AudioOut cmd %u", command); return 0; }
+#else
+static void audio_trace(const char *format, ...) { (void)format; }
+static int audio_trace_command(unsigned command) { (void)command; return 0; }
+#endif
 static void audio_release(void *tag) {
     AcquireSRWLockExclusive(&audio_lock);
     completed_audio[completed_count++] = (uint64_t)(uintptr_t)tag;
@@ -182,6 +204,8 @@ static void audio_control(uint32_t *message, unsigned command, unsigned payload,
         value = (uint32_t)InterlockedCompareExchange(&audio_volume_bits, 0, 0);
         break;
     }
+    audio_trace("control %u -> %llu (pending %u completed %u)", command, (unsigned long long)value,
+                audio_pending_count, completed_count);
     reply(message, 0, 0, (uint32_t)value);
     if (command == 10) {
         message[1]++;
@@ -195,6 +219,7 @@ static void audio_append(uint32_t *message, unsigned payload, unsigned descripto
     AcquireSRWLockExclusive(&audio_lock);
     if (audio_pending_count == sizeof completed_audio / sizeof completed_audio[0]) {
         ReleaseSRWLockExclusive(&audio_lock);
+        audio_trace("append refused: ring full");
         reply(message, 0, 0, 0);
         message[6] = 0x1099;  // AudioOut: buffer ring full
         return;
@@ -205,6 +230,17 @@ static void audio_append(uint32_t *message, unsigned payload, unsigned descripto
         const void *samples;
         size_t size;
         if (audio_pcm(message, descriptor, &samples, &size)) {
+#if defined(__ANDROID__)
+            InterlockedIncrement(&audio_trace_appends);
+            if (audio_trace_on()) {
+                const int16_t *pcm = (const int16_t *)samples;
+                size_t nonzero = 0, count = size / 2, first = count;
+                for (size_t i = 0; i < count; ++i) if (pcm[i]) { if (first == count) first = i; ++nonzero; }
+                audio_trace("append tag %#llx %zu bytes (%zu frames) nonzero %zu first %zd pending %u completed %u",
+                            (unsigned long long)tag, size, size / 2 / (audio_device_channels ? audio_device_channels : 1),
+                            nonzero, first == count ? (ssize_t)-1 : (ssize_t)first, audio_pending_count, completed_count);
+            }
+#endif
             if (host_audio_submit(samples, size, (void *)(uintptr_t)tag)) {
                 reply(message, 0, 0, 0);
                 return;
@@ -236,6 +272,7 @@ static void audio_get_released(uint32_t *message, uint64_t address, uint64_t cap
     }
     if (!completed_count) ResetEvent(output_event);
     ReleaseSRWLockExclusive(&audio_lock);
+    audio_trace("get_released capacity %llu -> %u", (unsigned long long)(capacity / 8), count);
     reply(message, 0, 0, count);
     if (count && !InterlockedCompareExchange(&audio_native, 0, 0)) Sleep(5);
 }

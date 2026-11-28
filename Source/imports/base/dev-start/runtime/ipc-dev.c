@@ -574,6 +574,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
         reply(m,0,AUDIO_OUT,0);
         m[1]+=3;m[8]=rate;m[9]=channels;m[10]=2;m[11]=1;
         audio_open_device(rate, channels);
+    } else if (handle == AUDIO_OUT && audio_trace_command(command)) {
     } else if (handle == AUDIO_OUT && (command==0 || command==1 || command==2 || command==4 ||
                                         command==9 || command==10 || command==11 || command==12 || command==13)) {
         audio_control(m, command, payload, pos + words);
