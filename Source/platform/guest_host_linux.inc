@@ -2,6 +2,7 @@
 #include <linux/futex.h>
 #include <poll.h>
 #include <sched.h>
+#include <sys/syscall.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/random.h>
@@ -243,10 +244,10 @@ static void finish_thread(void *argument) {
 // Keep guest threads off the little cores: the scheduler often parks busy game threads there on big.LITTLE
 // SoCs (Snapdragon 8 Gen 2: cpu0-2 Cortex-A510). Cores whose cpu_capacity is the lowest are excluded.
 static void android_prefer_big_cores(void) {
-    static cpu_set_t mask;
+    static unsigned long mask;
     static int ready = -1;
     if (ready < 0) {
-        int capacity[CPU_SETSIZE] = {0}, lowest = 1 << 30, highest = 0, count = 0;
+        int capacity[16] = {0}, lowest = 1 << 30, highest = 0, count = 0;
         for (int cpu = 0; cpu < 16; ++cpu) {
             char path[96];
             snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", cpu);
@@ -259,12 +260,12 @@ static void android_prefer_big_cores(void) {
             }
             fclose(f);
         }
-        CPU_ZERO(&mask);
+        mask = 0;
         for (int cpu = 0; cpu < count; ++cpu)
-            if (capacity[cpu] > lowest) CPU_SET(cpu, &mask);
-        ready = getenv("CATHERINE_NO_AFFINITY") == NULL && highest > lowest && CPU_COUNT(&mask) >= 3;
+            if (capacity[cpu] > lowest) mask |= 1ul << cpu;
+        ready = getenv("CATHERINE_NO_AFFINITY") == NULL && highest > lowest && __builtin_popcountl(mask) >= 3;
     }
-    if (ready) sched_setaffinity(0, sizeof mask, &mask);
+    if (ready) syscall(__NR_sched_setaffinity, 0, sizeof mask, &mask);
 }
 #endif
 
