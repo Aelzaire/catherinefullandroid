@@ -27,6 +27,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <thread>
+#include <chrono>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 #ifdef _WIN32
 #include "asset_setup_impl.h"
 #elif defined(__linux__) && (!defined(__ANDROID__) || defined(CATHERINE_ANDROID))
@@ -59,6 +64,7 @@ struct State {
     uint64_t file_size=0,romfs_size=0,tick=0;
     mz_zip_archive zip{};
     std::filesystem::path folder;
+    std::filesystem::path romfs_root;  // Android dump mode: RomFS files stay in the user's extracted game folder
     std::vector<FolderRange> ranges;
     int mode=0;
     std::string failure;
@@ -204,11 +210,52 @@ void open_archive(State& s,const wchar_t* supplied,const char* native_path){
     }
     validate_manifest(s);s.mode=1;
 }
+#ifdef __ANDROID__
+// Play from the user's extracted game folder (exefs/, romfs/) chosen in the app's start screen, without assets.pak.
+// libcatherine_shaders.so (Source/shader_translator_android) writes the relocated module images and the RomFS layout
+// to <data>/dump-assets once per game folder, then translates the game's shaders into <data>/shader-cache in the
+// background, the cache that catherine_translate_shader reads.
+void open_dump(State& s,const char* game){
+    using Prepare=int(*)(const char*,const char*,char**);
+    using Bake=int(*)(const char*,const char*,const char*,int);
+    using Free=void(*)(void*);
+    void* lib=dlopen("libcatherine_shaders.so",RTLD_NOW|RTLD_LOCAL);
+    if(!lib)fail(std::string("Cannot load the game folder reader: ")+dlerror());
+    auto prepare=reinterpret_cast<Prepare>(dlsym(lib,"catherine_dump_prepare"));
+    auto bake=reinterpret_cast<Bake>(dlsym(lib,"catherine_dump_bake"));
+    auto release=reinterpret_cast<Free>(dlsym(lib,"catherine_shader_free"));
+    if(!prepare||!bake||!release)fail("The game folder reader is incomplete");
+    const std::string out=(catherine_data_root()/"dump-assets").string();
+    std::fprintf(stderr,"assets: game folder %s\n",game);
+    char* error=nullptr;
+    if(!prepare(game,out.c_str(),&error)){
+        std::string why=error?error:"unknown error";
+        if(error)release(error);
+        fail("The selected game folder cannot be used: "+why);
+    }
+    s.romfs_root=game;
+    open_folder(s,out);
+    if(s.mode!=1)fail("The prepared game folder layout is missing");
+    std::string cache=(catherine_data_root()/"shader-cache").string(),root=game;
+    std::thread([bake,root,out,cache]{
+        const auto start=std::chrono::steady_clock::now();
+        int n=bake(root.c_str(),out.c_str(),cache.c_str(),3);
+        std::fprintf(stderr,"Shader bake finished: %d translated in %.1f s\n",n,
+                     std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count());
+    }).detach();
+}
+#endif
 int initialize(const wchar_t* supplied,const char* native_path=nullptr){
     State& s=state();
     std::call_once(s.initialized,[&]{
         try{
 #ifndef CATHERINE_PAK_TESTING
+#ifdef __ANDROID__
+            const char* game=getenv("CATHERINE_GAME_FOLDER");
+            if(!supplied&&!native_path&&game&&*game) {  // the chosen folder wins over an old assets.pak
+                open_dump(s,game);
+            } else
+#endif
             if(!supplied&&!native_path&&catherine_alt_build_mode()) {
                 open_folder(s,catherine_data_root()/"assets");
             } else

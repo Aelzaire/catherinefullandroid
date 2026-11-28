@@ -105,7 +105,7 @@ void open_folder(State& s, const std::filesystem::path& root) {
             range.metadata.assign(bytes, bytes + range.size);
         } else {
             if (!relative.starts_with("romfs/")) fail("Invalid extracted RomFS file path");
-            range.path = folder_path(s, relative);
+            range.path = s.romfs_root.empty() ? folder_path(s, relative) : s.romfs_root / relative;
             if (!std::filesystem::is_regular_file(range.path) || std::filesystem::file_size(range.path) != range.size)
                 fail("Missing or truncated extracted RomFS file: " + relative);
         }

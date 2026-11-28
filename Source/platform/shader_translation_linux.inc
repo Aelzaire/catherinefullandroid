@@ -46,6 +46,69 @@ bool write_shader_input(const fs::path& path, const uint8_t* data, size_t size) 
 }
 }
 
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <chrono>
+// Android: the translator is a native library in the APK (Source/shader_translator_android, NativeAOT), called in
+// process. Results are cached under <data>/shader-cache/<hash>/, so each shader is translated once.
+extern "C" int catherine_translate_shader(const char* hash, const uint8_t* code, size_t size,
+                                           const uint8_t* control, void** binary, size_t* length,
+                                           char** resources) {
+    if (std::strlen(hash) != 16 || std::strspn(hash, "0123456789abcdef") != 16 ||
+        !size || size > 16 * 1024 * 1024) return 0;
+    using Translate = int (*)(const uint8_t*, intptr_t, const uint8_t*, intptr_t, uint8_t**, intptr_t*, char**, char**);
+    using Free = void (*)(void*);
+    static Translate translate = nullptr;
+    static Free release = nullptr;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        if (void* lib = dlopen("libcatherine_shaders.so", RTLD_NOW | RTLD_LOCAL)) {
+            translate = reinterpret_cast<Translate>(dlsym(lib, "catherine_shader_translate"));
+            release = reinterpret_cast<Free>(dlsym(lib, "catherine_shader_free"));
+        }
+        std::fprintf(stderr, "Runtime shader translator: %s\n", translate && release ? "loaded" : dlerror());
+    }
+    try {
+        auto ready = catherine_data_root() / "shader-cache" / hash;
+        if (shader_cache_read(ready, binary, length, resources)) return 1;
+        if (!translate || !release) return 0;
+        uint8_t* spv = nullptr;
+        intptr_t spv_size = 0;
+        char* text = nullptr;
+        char* error = nullptr;
+        const auto start = std::chrono::steady_clock::now();
+        const int ok = translate(code, intptr_t(size), control, 0x800, &spv, &spv_size, &text, &error);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        if (!ok) {
+            std::fprintf(stderr, "Runtime shader translation for %s failed: %s\n", hash, error ? error : "?");
+            if (error) release(error);
+            return 0;
+        }
+        std::fprintf(stderr, "Runtime shader translation for %s: %zd bytes in %.1f ms\n", hash, (ssize_t)spv_size, ms);
+        *binary = std::malloc(size_t(spv_size));
+        std::memcpy(*binary, spv, size_t(spv_size));
+        *length = size_t(spv_size);
+        *resources = strdup(text ? text : "");
+        release(spv);
+        release(text);
+        // Written beside and renamed, as the background bake (DumpSetup.Store) may write the same shader.
+        std::error_code ec;
+        auto temporary = ready.parent_path() / ("." + std::string(hash) + ".game.tmp");
+        fs::create_directories(temporary, ec);
+        if (!ec) {
+            std::ofstream(temporary / "shader.spv", std::ios::binary).write(static_cast<const char*>(*binary), spv_size);
+            std::ofstream(temporary / "shader.resources", std::ios::binary) << *resources;
+            fs::rename(temporary, ready, ec);
+            if (ec) fs::remove_all(temporary, ec);
+        }
+        return 1;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "Runtime shader translation for %s: %s\n", hash, e.what());
+        return 0;
+    }
+}
+#else
 extern "C" int catherine_translate_shader(const char* hash, const uint8_t* code, size_t size,
                                            const uint8_t* control, void** binary, size_t* length,
                                            char** resources) {
@@ -91,3 +154,4 @@ extern "C" int catherine_translate_shader(const char* hash, const uint8_t* code,
         return 0;
     }
 }
+#endif

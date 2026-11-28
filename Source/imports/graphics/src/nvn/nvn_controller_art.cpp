@@ -69,6 +69,19 @@ const Configuration &configuration() {
     }
     return cached;
 }
+// Android: with the Switch prompt style the game's own Switch artwork stays as it is; only a button whose binding was
+// changed is redrawn (with the remapped button's art). Other styles and the keyboard use the PC port's artwork.
+bool switch_art(const Configuration &config) {
+#ifdef __ANDROID__
+    return !config.keyboard && config.layout == unsigned(plat::InputLayout::Switch);
+#else
+    (void)config;
+    return false;
+#endif
+}
+bool keep_original(const Configuration &config, unsigned button) {
+    return switch_art(config) && (button >= 16 || config.physical[button] == button);
+}
 bool supported(const GpuImage &image, size_t size) {
     return image.layers == 1 && image.levels == 1 && image.depth == 1 && !image.rendered && !image.storage &&
            (image.format == VK_FORMAT_BC3_UNORM_BLOCK || image.format == VK_FORMAT_BC3_SRGB_BLOCK) &&
@@ -205,9 +218,15 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
     const auto &id = identities[index];
     if (state.version == config.version && !state.replacement.empty())
         return state.replacement;
-    if (id.kind <= 4) {
-        // Diagrams follow actual input, independently of the prompt preference.
+    if (id.kind <= 4 && switch_art(config)) {
+        state.replacement = state.original;  // the Switch release's own controller diagrams
+    } else if (id.kind <= 4) {
+        // Diagrams follow actual input, independently of the prompt preference (Android: the prompt style).
+#ifdef __ANDROID__
+        const auto &artwork = supplied_art::tutorial(config.layout);
+#else
         const auto &artwork = supplied_art::tutorial(config.tutorial_layout);
+#endif
         if(!artwork.empty()) {
             const auto start=artwork.begin()+(id.kind-1)*id.w*id.h;
             state.replacement.assign(start,start+id.w*id.h);
@@ -218,6 +237,7 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
         state.replacement = state.original;
         const auto edits = patches(id.kind,config.keyboard);
         for (const auto &p : edits) {
+            if (keep_original(config, p.button)) continue;
             if (id.kind == 9 && p.button >= 16) {
                 // Reuse this native Config atlas's filled left triangle. Its
                 // mirrored copy gives the right hint on every input device.
@@ -249,6 +269,7 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
         }
         // Re-encode only the bounded edited blocks; the remainder stays byte-for-byte original.
         for (const auto &p : edits) {
+            if (keep_original(config, p.button)) continue;
             const unsigned physical = p.button < 16 ? config.physical[p.button] : 0;
             const bool supplied=p.button<16&&supplied_art::find(config.keyboard?supplied_art::keyboard(config.keys[p.button]):supplied_art::gamepad(config.layout,physical));
             if (!supplied && id.kind == 11 && config.ps && !config.keyboard && physical < 4) {
@@ -276,7 +297,7 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
                         &canvas.pixels[(size_t(y) * id.w + x) * 4], id.w * 4,
                         &state.replacement[(size_t(y / 4) * (id.w / 4) + x / 4) * 16]);
         }
-        if (id.kind == 5 || id.kind == 12) replace_grab_mark(canvas, state.replacement, config);
+        if ((id.kind == 5 || id.kind == 12) && !keep_original(config, 0)) replace_grab_mark(canvas, state.replacement, config);
     }
     state.version = config.version;
     return state.replacement;
@@ -285,8 +306,8 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
 void controller_art_identify(GpuImage &image, uint8_t *blocks, size_t size) {
     image.controller_art_id = 0;
     image.controller_art_version = 0;
-#if !defined(CATHERINE_HIGH_REFRESH_BUILD) || defined(__ANDROID__)
-    return;  // Android: keep the Switch release's own prompt artwork (the PC port's redrawn art is not used)
+#if !defined(CATHERINE_HIGH_REFRESH_BUILD)
+    return;
 #endif
     if (!supported(image, size))
         return;

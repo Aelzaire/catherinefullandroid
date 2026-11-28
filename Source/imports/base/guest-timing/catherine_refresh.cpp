@@ -307,7 +307,12 @@ HostSettings load_settings(const Ini& ini) {
     };
     const int fps = number("Fps", 60), height = number("WindowHeight", 0);
     const int aa = number("AntiAliasing", 0), movie = number("MovieInterpolation", 0);
+    #if defined(__ANDROID__)
+    // Android: the Switch release's own prompts unless another style is chosen (Config > Button Prompts).
+    const int prompts = number("ButtonPrompts", 2);
+#else
     const int prompts = number("ButtonPrompts", 0);
+#endif
     if (valid_fps(fps)) settings.fps = fps;
     if (valid_resolution(height)) settings.window_height = height;
     if (valid_anti_aliasing(aa)) settings.anti_aliasing = aa;
@@ -684,11 +689,7 @@ unsigned display_render_height(HostDisplay monitor, bool fullscreen, int window_
 int requested_anti_aliasing() {
     return runtime().anti_aliasing.load(std::memory_order_acquire);
 }
-#if defined(__ANDROID__)
-int button_prompt_style(){return 2;}   // Android: always the Switch's own prompts
-#else
 int button_prompt_style(){return runtime().button_prompts.load(std::memory_order_acquire);}
-#endif
 
 void update_display_mode(HostDisplay monitor) {
     const DisplayMode display = query_display_mode(monitor);

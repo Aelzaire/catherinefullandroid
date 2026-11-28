@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The runtime shader translator as a native Android library (NativeAOT, linux-bionic-arm64): the same Ryujinx
+       translator the PC build runs while the game plays, for shaders the game assembles at run time. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>libcatherine_shaders</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <RuntimeIdentifier>linux-bionic-arm64</RuntimeIdentifier>
+    <DisableUnsupportedError>true</DisableUnsupportedError>
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CS8632;IL2026;IL3050;IL2104;IL3053</NoWarn>
+    <DefineConstants>$(DefineConstants);CATHERINE_ANDROID_TRANSLATOR</DefineConstants>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../asset_setup/Shaders/*.cs" />
+    <Compile Include="../asset_setup/Models.cs" />
+    <Compile Include="../asset_setup/NsoImages.cs" />
+    <Compile Include="../asset_setup/ModuleCompatibility.cs" />
+    <EmbeddedResource Include="../asset_setup/Compatibility/main-93a79c77.xor.zlib" LogicalName="Catherine.AssetSetup.Compatibility.Main93a79c77" />
+    <EmbeddedResource Include="../resources/assets-required.json" LogicalName="Catherine.AssetSetup.Manifest" />
+    <TrimmerRootAssembly Include="libcatherine_shaders" />
+    <Reference Include="../asset_setup/vendor/lib/*.dll" />
+  </ItemGroup>
+</Project>

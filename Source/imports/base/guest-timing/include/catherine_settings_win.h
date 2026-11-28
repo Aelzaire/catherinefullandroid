@@ -45,7 +45,11 @@ struct HostSettings : InputProfile {
     InputProfile player2;
     // "auto"/"keyboard"/backend identity; P2 uses "none" instead of "auto".
     std::array<std::string,2> input_devices{"auto","none"};
+#if defined(__ANDROID__)
+    int button_prompts = 2; // Auto / Xbox / Switch / PS4 / PS5; gamepads only. Android: Switch.
+#else
     int button_prompts = 0; // Auto / Xbox / Switch / PS4 / PS5; gamepads only.
+#endif
     bool vsync = false;
     bool triple_buffering = false;
     bool alt_build_mode = false;

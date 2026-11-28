@@ -1,0 +1,188 @@
+// Android: play straight from the user's extracted game folder (exefs/ and romfs/ as dumped), without an assets.pak.
+// Prepare writes what the PC setup derives from the dump into the app's own folder: the relocated module images and
+// the RomFS layout (CATHDIR1, read by imports/base/asset_folder_reader.h; its romfs/ paths stay in the game folder).
+// Bake translates the game's shaders ahead of play into the runtime translator's cache.
+using System.Security.Cryptography;
+using System.Text;
+using Catherine.AssetSetup;
+
+namespace Catherine.ShaderTranslator;
+
+static class DumpSetup
+{
+    public const string Stamp = ".catherine-dump";
+    static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n =>
+    {
+        uint c = (uint)n;
+        for (int i = 0; i < 8; i++) c = c % 2 != 0 ? 0xedb88320 ^ (c >> 1) : c >> 1;
+        return c;
+    }).ToArray();
+
+    static uint Crc(ReadOnlySpan<byte> bytes)
+    {
+        uint c = uint.MaxValue;
+        foreach (byte b in bytes) c = CrcTable[(c ^ b) & 255] ^ (c >> 8);
+        return ~c;
+    }
+
+    static byte[] ManifestBytes()
+    {
+        using var s = typeof(DumpSetup).Assembly.GetManifestResourceStream("Catherine.AssetSetup.Manifest")
+                      ?? throw new InvalidDataException("The required-files list is missing from the app.");
+        using var m = new MemoryStream();
+        s.CopyTo(m);
+        return m.ToArray();
+    }
+
+    static AssetManifest LoadManifest(string outDir)
+    {
+        string path = Path.Combine(outDir, "assets-required.json");
+        byte[] bytes = ManifestBytes();
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) WriteAtomic(path, bytes);
+        return AssetManifest.Load(path);
+    }
+
+    static void WriteAtomic(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + "." + Environment.ProcessId + ".tmp";
+        File.WriteAllBytes(temporary, bytes);
+        File.Move(temporary, path, true);
+    }
+
+    static string StampText(string game, byte[] manifest) =>
+        "game=" + Path.GetFullPath(game) + "\nmanifest=" + Convert.ToHexString(SHA256.HashData(manifest)) + "\nversion=1\n";
+
+    // Whether outDir already holds what Prepare would write for this game folder.
+    public static bool Ready(string game, string outDir)
+    {
+        string stamp = Path.Combine(outDir, Stamp);
+        return File.Exists(stamp) && File.ReadAllText(stamp) == StampText(game, ManifestBytes()) &&
+               File.Exists(Path.Combine(outDir, ".catherine-layout.bin"));
+    }
+
+    public static void Prepare(string game, string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        File.Delete(Path.Combine(outDir, Stamp));
+        var manifest = LoadManifest(outDir);
+        var locations = new Dictionary<string, string>(StringComparer.Ordinal);
+        var problems = new List<string>();
+        foreach (var f in manifest.Files)
+        {
+            string path = AssetManifest.Resolve(game, f.Path);
+            locations[f.Path] = path;
+            var info = new FileInfo(path);
+            if (!info.Exists) problems.Add("missing " + f.Path);
+            else if (!f.AcceptsSize(info.Length)) problems.Add($"{f.Path} is {info.Length} bytes, expected {f.Size}");
+        }
+        if (problems.Count > 0)
+            throw new InvalidDataException("The game folder does not match the supported Catherine: Full Body dump (" +
+                                           problems.Count + " problems: " + string.Join("; ", problems.Take(5)) + ")");
+
+        var modules = NsoImage.Prepare(manifest, locations);
+        foreach (var (name, image) in modules) WriteAtomic(Path.Combine(outDir, name + ".image"), image);
+        string results = "hash\tgroup\tstage\tstages_using\tstatus\tms\tspv_bytes\tresources\ttranslator_messages\terror\tdraw_time_queries\n";
+        WriteAtomic(Path.Combine(outDir, "spirv", "results.tsv"), Encoding.UTF8.GetBytes(results));
+        WriteAtomic(Path.Combine(outDir, ".catherine-folder.json"), "{}"u8.ToArray());
+
+        using var output = new MemoryStream();
+        using (var w = new BinaryWriter(output, Encoding.UTF8, true))
+        {
+            w.Write("CATHDIR1"u8);
+            w.Write((ulong)manifest.RomfsSize);
+            var runtime = modules.Keys.Select(n => n + ".image").Append("spirv/results.tsv").Order(StringComparer.Ordinal).ToList();
+            w.Write((uint)runtime.Count);
+            foreach (string name in runtime)
+            {
+                byte[] text = Encoding.ASCII.GetBytes(name), bytes = File.ReadAllBytes(Path.Combine(outDir, name));
+                w.Write((ushort)text.Length); w.Write(text);
+                w.Write((ulong)bytes.Length); w.Write(Crc(bytes));
+            }
+            var ranges = manifest.Files.Where(f => f.RomfsOffset >= 0)
+                .Select(f => (Offset: f.RomfsOffset, Size: f.Size, Path: f.Path, Data: Array.Empty<byte>()))
+                .Concat(manifest.RomfsMetadata.Select(m =>
+                {
+                    byte[] data = Convert.FromBase64String(m.Data);
+                    return (Offset: m.Offset, Size: (long)data.Length, Path: "", Data: data);
+                }))
+                .OrderBy(r => r.Offset).ToList();
+            w.Write((uint)ranges.Count);
+            long end = 0;
+            foreach (var r in ranges)
+            {
+                if (r.Offset < end || r.Size < 0 || r.Offset > manifest.RomfsSize - r.Size)
+                    throw new InvalidDataException("Invalid RomFS layout in the required-files list.");
+                end = r.Offset + r.Size;
+                byte[] path = Encoding.ASCII.GetBytes(r.Path);
+                w.Write((ulong)r.Offset); w.Write((ulong)r.Size);
+                w.Write((ushort)path.Length); w.Write(path);
+                if (path.Length == 0) w.Write(r.Data);
+            }
+        }
+        WriteAtomic(Path.Combine(outDir, ".catherine-layout.bin"), output.ToArray());
+        WriteAtomic(Path.Combine(outDir, Stamp), Encoding.UTF8.GetBytes(StampText(game, ManifestBytes())));
+    }
+
+    // Translates every shader of the manifest that cacheDir/<hash>/ does not hold yet. Returns the number translated.
+    public static int Bake(string game, string outDir, string cacheDir, int threads)
+    {
+        var manifest = LoadManifest(outDir);
+        var images = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var m in manifest.Modules) images[m.Name] = File.ReadAllBytes(Path.Combine(outDir, m.Name + ".image"));
+        var pending = manifest.Shaders.Where(s => !File.Exists(Path.Combine(cacheDir, s.Hash, "shader.spv"))).ToList();
+        Console.Error.WriteLine($"Shader bake: {manifest.Shaders.Count - pending.Count} of {manifest.Shaders.Count} already translated");
+        if (pending.Count == 0) return 0;
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        int done = 0, failed = 0;
+        Parallel.ForEach(pending, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, threads) }, s =>
+        {
+            try
+            {
+                byte[] code;
+                if (s.Kind == "module")
+                {
+                    code = images[s.Path].AsSpan(s.Offset, s.Length).ToArray();
+                }
+                else
+                {
+                    code = new byte[s.Length];
+                    using var f = File.OpenRead(AssetManifest.Resolve(game, s.Path));
+                    f.Position = s.Offset;
+                    f.ReadExactly(code);
+                }
+                if (Convert.ToHexString(SHA1.HashData(code)).ToLowerInvariant()[..16] != s.Hash)
+                    throw new InvalidDataException("source hash mismatch");
+                byte[] ctrl = new byte[0x800];
+                foreach (var (k, v) in s.Control) BitConverter.TryWriteBytes(ctrl.AsSpan(k, 4), v);
+                var r = SpirvHarness.Program.Translate(code, ctrl, out byte[] binary);
+                if (binary == null) throw new InvalidDataException(r.Error);
+                binary = SpirvBinarySanitizer.Sanitize(binary);
+                Store(cacheDir, s.Hash, binary, r.Resources);
+                int n = Interlocked.Increment(ref done);
+                if (n % 250 == 0) Console.Error.WriteLine($"Shader bake: {n} / {pending.Count}");
+            }
+            catch (Exception e)
+            {
+                Interlocked.Increment(ref failed);
+                Console.Error.WriteLine($"Shader bake: {s.Hash} failed: {e.Message}");
+            }
+        });
+        Console.Error.WriteLine($"Shader bake: translated {done}, failed {failed} in {started.Elapsed.TotalSeconds:F1} s");
+        return done;
+    }
+
+    // The cache layout of platform/shader_translation_linux.inc: <cache>/<hash>/shader.spv and shader.resources,
+    // written to a temporary folder and renamed so a reader never sees half of it.
+    public static void Store(string cacheDir, string hash, byte[] spv, string resources)
+    {
+        string target = Path.Combine(cacheDir, hash);
+        if (File.Exists(Path.Combine(target, "shader.spv"))) return;
+        string temporary = Path.Combine(cacheDir, "." + hash + "." + Environment.CurrentManagedThreadId + ".tmp");
+        Directory.CreateDirectory(temporary);
+        File.WriteAllBytes(Path.Combine(temporary, "shader.spv"), spv);
+        File.WriteAllText(Path.Combine(temporary, "shader.resources"), resources);
+        try { Directory.Move(temporary, target); }
+        catch (IOException) { Directory.Delete(temporary, true); }  // translated by the game meanwhile
+    }
+}
