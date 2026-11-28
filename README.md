@@ -1,4 +1,8 @@
-# Catherine: Full Body for Android
+<p align="center">
+  <img src="Source/android/apk/res/drawable-nodpi/logo.png" alt="Catherine: Full Body" width="420">
+</p>
+
+<h1 align="center">Catherine: Full Body for Android</h1>
 
 An Android build of [ThreeToucansInATrenchcoat](https://github.com/ThreeToucansInATrenchcoat)'s
 [Catherine: Full Body PC port](https://github.com/ThreeToucansInATrenchcoat/catherinefullbody), for arm64 handhelds
