@@ -12,6 +12,11 @@
 #include <vector>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
+#if defined(__ANDROID__)
+#include <SDL2/SDL_syswm.h>
+#include <android/native_window.h>
+#include <dlfcn.h>
+#endif
 #include <cairo/cairo.h>
 #include <vulkan/vulkan.h>
 #include <pthread.h>
@@ -418,6 +423,22 @@ extern "C" int catherine_linux_run(int (*guest)()) {
         SDL_Quit();
         return 2;
     }
+#if defined(__ANDROID__)
+    {
+        // Ask for the panel's fastest refresh (the Thor runs 120 Hz): a frame that misses one vblank then
+        // waits 8 ms rather than 16 ms, which is what pulled 60 FPS gameplay down into the high 40s.
+        SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(window,&wm) && wm.info.android.window) {
+            float best=0;
+            for (int i=0,n=SDL_GetNumDisplayModes(0);i<n;++i) {SDL_DisplayMode m{};if(!SDL_GetDisplayMode(0,i,&m)&&m.refresh_rate>best)best=float(m.refresh_rate);}
+            if (best<60) best=120;
+            using SetFrameRate=int32_t(*)(ANativeWindow*,float,int8_t);
+            auto set_rate=reinterpret_cast<SetFrameRate>(dlsym(RTLD_DEFAULT,"ANativeWindow_setFrameRate"));   // API 30+
+            const int r=set_rate?set_rate(wm.info.android.window,best,0):-1;
+            std::fprintf(stderr,"Requested %.0f Hz display refresh (%d)\n",best,r);
+        }
+    }
+#endif
     unsigned count=0;
     if (SDL_Vulkan_GetInstanceExtensions(window,&count,nullptr)) {
         std::vector<const char*> extensions(count);
@@ -713,10 +734,54 @@ std::deque<AudioBuffer> audio_queue;
 SDL_AudioDeviceID audio_device=0;
 AudioDone audio_done=nullptr;
 unsigned audio_channels=0;
+unsigned audio_out_channels=0;   // device channels; Android downmixes 5.1 to stereo
 uint64_t samples_played=0;
 float audio_gain=1.f;
 
+#if defined(__ANDROID__)
+// Android handhelds output stereo. SDL/AAudio 5.1 conversion there loses the centre channel (dialogue), so the
+// game's 5.1 (FL FR C LFE SL SR) is downmixed here with ITU-style weights.
+void audio_callback_downmix(Uint8* output,int bytes) {
+    std::memset(output,0,bytes);
+    auto* out=reinterpret_cast<int16_t*>(output);
+    size_t frames=bytes/(sizeof(int16_t)*2);
+    const unsigned in=audio_channels;
+    std::array<void*,32> completed;
+    size_t done=0;
+    {
+        std::lock_guard lock(audio_mutex);
+        while (frames && !audio_queue.empty()) {
+            auto& front=audio_queue.front();
+            const size_t available=(front.pcm.size()-front.offset)/in;
+            const size_t count=std::min(frames,available);
+            const int16_t* src=front.pcm.data()+front.offset;
+            for (size_t f=0;f<count;++f,src+=in,out+=2) {
+                float l=src[0],r=src[1];
+                if (in>=6) {
+                    const float c=src[2]*0.7071f,lfe=src[3]*0.35f;
+                    l=(l+c+src[4]*0.7071f+lfe)*0.58f;
+                    r=(r+c+src[5]*0.7071f+lfe)*0.58f;
+                }
+                out[0]=int16_t(std::clamp(l*audio_gain,-32768.f,32767.f));
+                out[1]=int16_t(std::clamp(r*audio_gain,-32768.f,32767.f));
+            }
+            frames-=count;
+            samples_played+=count;
+            front.offset+=count*in;
+            if (front.offset>=front.pcm.size()) {
+                completed[done++]=front.tag;
+                audio_queue.pop_front();
+            }
+        }
+    }
+    for (size_t i=0;i<done;++i) audio_done(completed[i]);
+    if (frames) audio_underruns.fetch_add(1,std::memory_order_relaxed);
+}
+#endif
 void audio_callback(void*,Uint8* output,int bytes) {
+#if defined(__ANDROID__)
+    if (audio_out_channels!=audio_channels) { audio_callback_downmix(output,bytes); return; }
+#endif
     std::memset(output,0,bytes);
     auto* samples=reinterpret_cast<int16_t*>(output);
     size_t remaining=bytes/sizeof(int16_t);
@@ -765,7 +830,11 @@ bool audio_open(AudioDone done,uint32_t channels) {
     SDL_AudioSpec desired{};
     desired.freq=48000;
     desired.format=AUDIO_S16SYS;
+#if defined(__ANDROID__)
+    desired.channels=channels>2?2:channels;
+#else
     desired.channels=channels;
+#endif
 #if defined(__ANDROID__)
     // Android output (AAudio/OpenSL) underruns with 10 ms periods while the game is busy; use ~43 ms.
     desired.samples=2048;
@@ -773,9 +842,13 @@ bool audio_open(AudioDone done,uint32_t channels) {
     desired.samples=512;
 #endif
     desired.callback=audio_callback;
-    audio_device=SDL_OpenAudioDevice(nullptr,0,&desired,nullptr,0);
+    SDL_AudioSpec obtained{};
+    audio_device=SDL_OpenAudioDevice(nullptr,0,&desired,&obtained,0);
     if (!audio_device) return false;
+    std::fprintf(stderr,"Host audio: driver %s, %d Hz, %u channels, %u-frame buffer (game sends %u channels)\n",
+                 SDL_GetCurrentAudioDriver(),obtained.freq,obtained.channels,obtained.samples,channels);
     audio_channels=channels;
+    audio_out_channels=desired.channels;
     audio_done=done;
     SDL_PauseAudioDevice(audio_device,0);
     return true;
