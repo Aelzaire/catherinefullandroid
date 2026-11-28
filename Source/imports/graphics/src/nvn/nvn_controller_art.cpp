@@ -235,7 +235,34 @@ const std::vector<uint8_t> &replacement(unsigned index, const Configuration &con
         controller_art::Canvas canvas(id.w, id.h);
         bc_decode(0x44, state.original.data(), id.w, id.h, 1, canvas.pixels.data());
         state.replacement = state.original;
-        const auto edits = patches(id.kind,config.keyboard);
+        auto edits = patches(id.kind,config.keyboard);
+        // The game's face-button marks (a ring around a disc) run a few pixels past the 32x32 slots on some atlases
+        // (Config: 35x36 from one pixel up-left). Grow each face-button slot over the whole original mark, so no
+        // part of its white ring is left around the replacement.
+        if (!(id.kind == 11 && config.ps))
+            for (auto &p : edits) {
+                if (p.button >= 4) continue;
+                auto opaque_row = [&](int y, int x0, int x1) {
+                    if (y < 0 || y >= int(id.h)) return false;
+                    for (int x = std::max(0, x0); x < std::min(int(id.w), x1); ++x)
+                        if (canvas.pixels[(size_t(y) * id.w + x) * 4 + 3] > 16) return true;
+                    return false;
+                };
+                auto opaque_column = [&](int x, int y0, int y1) {
+                    if (x < 0 || x >= int(id.w)) return false;
+                    for (int y = std::max(0, y0); y < std::min(int(id.h), y1); ++y)
+                        if (canvas.pixels[(size_t(y) * id.w + x) * 4 + 3] > 16) return true;
+                    return false;
+                };
+                for (int grown = 0; grown < 4; ++grown) {
+                    bool any = false;
+                    if (opaque_row(p.y - 1, p.x, p.x + p.w)) { --p.y; ++p.h; any = true; }
+                    if (opaque_row(p.y + p.h, p.x, p.x + p.w)) { ++p.h; any = true; }
+                    if (opaque_column(p.x - 1, p.y, p.y + p.h)) { --p.x; ++p.w; any = true; }
+                    if (opaque_column(p.x + p.w, p.y, p.y + p.h)) { ++p.w; any = true; }
+                    if (!any) break;
+                }
+            }
         for (const auto &p : edits) {
             if (keep_original(config, p.button)) continue;
             if (id.kind == 9 && p.button >= 16) {
