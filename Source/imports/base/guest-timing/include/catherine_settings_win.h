@@ -24,8 +24,14 @@ struct HostDisplay {
 inline constexpr int kAutoFps = -1;
 inline constexpr int kUnlimitedFps = 0;
 inline constexpr uint64_t kIdentityBindings = 0xfedcba9876543210ull;
+#if defined(__ANDROID__)
+// Android reads Switch-style handhelds by label (A on the east), so the Switch's own layout is the default.
+inline constexpr uint64_t kSwappedFaceBindings = 0xfedcba9876543201ull;
+inline constexpr uint64_t kDefaultBindings = kIdentityBindings;
+#else
 // Swap the east/south face-button actions on every gamepad, for both players.
 inline constexpr uint64_t kDefaultBindings = 0xfedcba9876543201ull;
+#endif
 
 struct InputProfile {
     uint64_t bindings = kDefaultBindings;

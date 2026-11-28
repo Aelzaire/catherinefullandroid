@@ -329,6 +329,13 @@ HostSettings load_settings(const Ini& ini) {
         const auto device = value(player ? "P2Device" : "P1Device");
         if (!device.empty()) settings.input_devices[player] = device;
     }
+#if defined(__ANDROID__)
+    // Settings saved before the label-based face buttons stored the PC's east/south swap as the default.
+    if (value("AndroidFaceButtons") != "labels")
+        for (unsigned player = 0; player < 2; ++player)
+            if (input_profile(settings, player).bindings == kSwappedFaceBindings)
+                input_profile(settings, player).bindings = kIdentityBindings;
+#endif
     if (settings.input_devices[0] == "none") settings.input_devices[0] = "auto";
     if (settings.input_devices[1] == "auto" || settings.input_devices[0] == "auto" ||
         settings.input_devices[0] == settings.input_devices[1]) settings.input_devices[1] = "none";
@@ -414,6 +421,9 @@ bool write_settings(const std::filesystem::path& path, const HostSettings& value
         << "\nInternalUpscaling=" << value.internal_upscaling
         << "\nWindowHeight=" << value.window_height << "\nAntiAliasing=" << value.anti_aliasing
         << "\nMovieInterpolation=" << value.movie_interpolation << "\nButtonPrompts=" << value.button_prompts;
+#if defined(__ANDROID__)
+    out << "\nAndroidFaceButtons=labels";
+#endif
     for (unsigned player = 0; player < 2; ++player) {
         const auto& profile = input_profile(value, player);
         const char* prefix = player ? "P2" : "";

@@ -207,6 +207,7 @@ struct ControllerIdentity {
     std::string id;
     std::string name;
     InputLayout layout=InputLayout::Xbox;
+    bool labels=false;  // reports buttons by their printed letter, not by position
 };
 std::array<ControllerIdentity,2> controller_identity;
 
@@ -224,6 +225,16 @@ ControllerIdentity identify_controller(SDL_GameController* controller, unsigned 
     case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO: identity.layout=InputLayout::Switch; break;
     default: break;
     }
+#if defined(__ANDROID__)
+    // Android handhelds with Switch-style faces (AYN Thor, Odin, Retroid) send BUTTON_A for the button printed A
+    // (on the right), so SDL's "A" is that label rather than the bottom button. Every controller without
+    // PlayStation shapes is read by label here and shows Switch prompts under Auto.
+    const auto type=SDL_GameControllerGetType(controller);
+    if (type!=SDL_CONTROLLER_TYPE_PS3 && type!=SDL_CONTROLLER_TYPE_PS4 && type!=SDL_CONTROLLER_TYPE_PS5) {
+        identity.labels=true;
+        identity.layout=InputLayout::Switch;
+    }
+#endif
     return identity;
 }
 std::vector<std::string> controller_ids() {
@@ -286,6 +297,11 @@ constexpr std::pair<SDL_GameControllerButton,uint64_t> controller_buttons[] = {
     {SDL_CONTROLLER_BUTTON_DPAD_LEFT,kLeft}, {SDL_CONTROLLER_BUTTON_DPAD_UP,kUp},
     {SDL_CONTROLLER_BUTTON_DPAD_RIGHT,kRight}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN,kDown}
 };
+// Controllers that report the printed letter: A is the Switch's A (east), Y its Y (west), and so on.
+constexpr std::pair<SDL_GameControllerButton,uint64_t> controller_labels[] = {
+    {SDL_CONTROLLER_BUTTON_A,kA}, {SDL_CONTROLLER_BUTTON_B,kB},
+    {SDL_CONTROLLER_BUTTON_X,kX}, {SDL_CONTROLLER_BUTTON_Y,kY},
+};
 
 void update_input() {
     const auto config=catherine::host_settings();
@@ -299,8 +315,11 @@ void update_input() {
         auto& pad=raw[i];
         auto* controller=controllers[i];
         if (!controller) continue;
-        for (auto [button,mask]:controller_buttons)
+        for (auto [button,mask]:controller_buttons) {
+            if (controller_identity[i].labels)
+                for (auto [label,switch_mask]:controller_labels) if (label==button) mask=switch_mask;
             if (SDL_GameControllerGetButton(controller,button)) pad.buttons|=mask;
+        }
         const auto axis=[&](SDL_GameControllerAxis index) {
             return std::clamp<int32_t>(SDL_GameControllerGetAxis(controller,index),-32767,32767);
         };
@@ -1043,9 +1062,6 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
         config.fps=change>=100?values[std::clamp(change-100,0,5)]:step_fps_limit(config.fps,change);
         return store_host_settings(config,true);
     }
-#if defined(__ANDROID__)
-    if (field==PC_BUTTON_PROMPTS) return change?0:2;   // fixed to Switch prompts
-#endif
     if (field==PC_AA || field==PC_MOVIES || field==PC_BUTTON_PROMPTS) {
         constexpr int aa[]{0,1,2,4,8},movies[]{0,60,120,240,-1},prompts[]{0,1,2,3,4};
         const int* values=field==PC_AA?aa:field==PC_MOVIES?movies:prompts;
