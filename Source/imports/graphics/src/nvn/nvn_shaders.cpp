@@ -218,7 +218,8 @@ bool read_whole(const std::string& path, std::string& out) {
     if (packed != 0) {
         const std::string prefix = plat::data_root() + "/assets/";
         if (packed < 0 || path.compare(0, prefix.size(), prefix) != 0) return false;
-        if (!asset_pak_contains(path.c_str() + prefix.size())) return false;
+        // Not in the package: a loose file under <data>/assets/ (shaders translated after the package was made).
+        if (!asset_pak_contains(path.c_str() + prefix.size())) goto loose;
         void* bytes = nullptr;
         size_t size = 0;
         if (!asset_pak_read_alloc(path.c_str() + prefix.size(), &bytes, &size)) {
@@ -229,6 +230,7 @@ bool read_whole(const std::string& path, std::string& out) {
         out.assign(static_cast<const char*>(bytes), size);
         return true;
     }
+loose:
 #endif
     FILE* f = plat::fopen_utf8(path, "rb");
     if (!f) return false;
