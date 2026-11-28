@@ -31,14 +31,17 @@ sealed class Aes128
         byte[] key = Convert.FromHexString("000102030405060708090a0b0c0d0e0f");
         byte[] plain = Convert.FromHexString("00112233445566778899aabbccddeeff");
         byte[] cipher = Convert.FromHexString("69c4e0d86a7b0430d8cdb78070b4c55a");
-        foreach (int mode in new[] { ArmAes.IsSupported ? 1 : 0, X86Aes.IsSupported ? 2 : 0 })
+        bool software = Environment.GetEnvironmentVariable("CATHERINE_SOFTWARE_AES") == "1";  // testing the fallback
+        foreach (int mode in new[] { ArmAes.IsSupported ? 1 : 0, X86Aes.IsSupported ? 2 : 0, 0 })
         {
-            if (mode == 0) continue;
+            if (mode == 0 && !software) continue;
+            if (mode != 0 && software) continue;
             var a = new Aes128(key, mode);
             byte[] e = new byte[16], d = new byte[16];
             a.EncryptBlock(plain, e);
             a.DecryptBlock(cipher, d);
             if (e.AsSpan().SequenceEqual(cipher) && d.AsSpan().SequenceEqual(plain)) { Mode = mode; break; }
+            if (mode == 0) throw new InvalidOperationException("AES self-test failed");
         }
         Console.Error.WriteLine("Container AES: " + (Mode == 1 ? "arm64 hardware" : Mode == 2 ? "x64 hardware" : "software"));
     }

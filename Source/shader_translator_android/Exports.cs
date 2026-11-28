@@ -52,7 +52,9 @@ public static unsafe class Exports
         *error = null;
         try
         {
-            if (!DumpSetup.Ready(Str(game), Str(outDir))) DumpSetup.Prepare(Str(game), Str(outDir));
+            string g = Str(game);
+            if (GameContainers.IsSpec(g)) DumpSetup.OpenContainers(g);  // XCI/NSP mode: opened for every run's reads
+            if (!DumpSetup.Ready(g, Str(outDir))) DumpSetup.Prepare(g, Str(outDir));
             return 1;
         }
         catch (Exception e)
@@ -68,6 +70,25 @@ public static unsafe class Exports
     {
         try { return DumpSetup.Bake(Str(game), Str(outDir), Str(cacheDir), threads); }
         catch (Exception e) { Console.Error.WriteLine("Shader bake failed: " + e.Message); return -1; }
+    }
+
+    // XCI/NSP mode: reads count bytes of the patched RomFS at offset into output. 1: done; 0: *error says why.
+    [UnmanagedCallersOnly(EntryPoint = "catherine_container_read")]
+    public static int ContainerRead(ulong offset, byte* output, nint count, byte** error)
+    {
+        *error = null;
+        try
+        {
+            var c = GameContainers.Current ?? throw new InvalidOperationException("The game files are not open");
+            var span = new Span<byte>(output, checked((int)count));
+            c.Romfs.Read(checked((long)offset), span);
+            return 1;
+        }
+        catch (Exception e)
+        {
+            *error = Text(e.Message);
+            return 0;
+        }
     }
 
     [UnmanagedCallersOnly(EntryPoint = "catherine_shader_free")]

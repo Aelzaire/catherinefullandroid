@@ -44,7 +44,67 @@ static class DumpSetup
     }
 
     static string StampText(string game, byte[] manifest) =>
-        "game=" + Path.GetFullPath(game) + "\nmanifest=" + Convert.ToHexString(SHA256.HashData(manifest)) + "\nversion=1\n";
+        (GameContainers.IsSpec(game) ? "containers=" + GameContainers.Identity(game) : "game=" + Path.GetFullPath(game)) +
+        "\nmanifest=" + Convert.ToHexString(SHA256.HashData(manifest)) + "\nversion=2\n";
+
+    // XCI/NSP mode: the chosen files must hold exactly the supported release, the same RomFS layout as the manifest.
+    public static GameContainers OpenContainers(string spec)
+    {
+        var c = GameContainers.Open(spec);
+        var manifest = ManifestJson.Parse(ManifestBytes());
+        string version = "Catherine: Full Body (US, title 0100BF00112C0000) with the 1.0.1 update";
+        if (!c.Patched)
+            throw new InvalidDataException("The 1.0.1 update was not found in the chosen files. Add the update NSP (title 0100BF00112C0800).");
+        if (c.Remapped) return c;
+        bool same = c.Romfs.Length == manifest.RomfsSize;
+        foreach (var m in manifest.RomfsMetadata)
+        {
+            if (!same) break;
+            byte[] expected = Convert.FromBase64String(m.Data);
+            same = c.Romfs.ReadBytes(m.Offset, expected.Length).AsSpan().SequenceEqual(expected);
+        }
+        if (same) return c;
+        // Same files in another arrangement: read each file from where these files have it.
+        Dictionary<string, (long Offset, long Size)> index;
+        try { index = RomfsIndex.Read(c.Romfs); }
+        catch (InvalidDataException) { throw new InvalidDataException($"The chosen files are not {version} (the game data can't be read; check prod.keys)."); }
+        var ranges = new List<(long, long, long, byte[]?)>();
+        int missing = 0, wrong = 0;
+        string example = "";
+        foreach (var f in manifest.Files.Where(f => f.RomfsOffset >= 0))
+        {
+            if (!index.TryGetValue(f.Path, out var at)) { missing++; example = f.Path + " is missing"; continue; }
+            if (at.Size != f.Size) { wrong++; example = $"{f.Path} is {at.Size} bytes, expected {f.Size}"; continue; }
+            ranges.Add((f.RomfsOffset, f.Size, at.Offset, null));
+        }
+        if (missing + wrong > 0)
+            throw new InvalidDataException($"The chosen files are not {version}: {missing} game files missing and {wrong} different ({example}).");
+        foreach (var m in manifest.RomfsMetadata)
+        {
+            byte[] bytes = Convert.FromBase64String(m.Data);
+            ranges.Add((m.Offset, bytes.Length, 0, bytes));
+        }
+        Console.Error.WriteLine($"Game files: RomFS arranged differently ({c.Romfs.Length} bytes); reading {ranges.Count} ranges by file");
+        c.Romfs = new RemappedStorage(c.Romfs, manifest.RomfsSize, ranges);
+        c.Remapped = true;
+        return c;
+    }
+
+    // Reads bytes of a game file (a manifest path) from the extracted folder or the chosen XCI/NSP.
+    static void ReadGameFile(string game, AssetManifest manifest, string path, long offset, Span<byte> output)
+    {
+        if (GameContainers.IsSpec(game))
+        {
+            var f = manifest.Files.FirstOrDefault(x => x.Path == path && x.RomfsOffset >= 0)
+                    ?? throw new InvalidDataException("not a RomFS file: " + path);
+            if (offset < 0 || offset > f.Size - output.Length) throw new InvalidDataException("read outside " + path);
+            (GameContainers.Current ?? OpenContainers(game)).Romfs.Read(f.RomfsOffset + offset, output);
+            return;
+        }
+        using var file = File.OpenRead(AssetManifest.Resolve(game, path));
+        file.Position = offset;
+        file.ReadExactly(output);
+    }
 
     // Whether outDir already holds what Prepare would write for this game folder.
     public static bool Ready(string game, string outDir)
@@ -61,7 +121,22 @@ static class DumpSetup
         var manifest = LoadManifest(outDir);
         var locations = new Dictionary<string, string>(StringComparer.Ordinal);
         var problems = new List<string>();
-        foreach (var f in manifest.Files)
+        if (GameContainers.IsSpec(game))
+        {
+            // The ExeFS modules are copied out of the XCI/NSP; the RomFS stays in it and is checked by OpenContainers.
+            var c = OpenContainers(game);
+            foreach (var f in manifest.Files.Where(f => f.RomfsOffset < 0))
+            {
+                string name = f.Path.StartsWith("exefs/", StringComparison.Ordinal) ? f.Path[6..] : f.Path;
+                if (!c.ExeFs.TryGetValue(name, out var bytes)) { problems.Add("missing " + f.Path); continue; }
+                if (!f.AcceptsSize(bytes.Length)) { problems.Add($"{f.Path} is {bytes.Length} bytes, expected {f.Size}"); continue; }
+                string path = Path.Combine(outDir, "exefs", name);
+                WriteAtomic(path, bytes);
+                locations[f.Path] = path;
+            }
+            c.ExeFs.Clear();  // written out; the module images are built from the files
+        }
+        else foreach (var f in manifest.Files)
         {
             string path = AssetManifest.Resolve(game, f.Path);
             locations[f.Path] = path;
@@ -70,7 +145,7 @@ static class DumpSetup
             else if (!f.AcceptsSize(info.Length)) problems.Add($"{f.Path} is {info.Length} bytes, expected {f.Size}");
         }
         if (problems.Count > 0)
-            throw new InvalidDataException("The game folder does not match the supported Catherine: Full Body dump (" +
+            throw new InvalidDataException((GameContainers.IsSpec(game) ? "The chosen game files do not" : "The game folder does not") + " match the supported Catherine: Full Body dump (" +
                                            problems.Count + " problems: " + string.Join("; ", problems.Take(5)) + ")");
 
         var modules = NsoImage.Prepare(manifest, locations);
@@ -140,9 +215,7 @@ static class DumpSetup
                 else
                 {
                     code = new byte[s.Length];
-                    using var f = File.OpenRead(AssetManifest.Resolve(game, s.Path));
-                    f.Position = s.Offset;
-                    f.ReadExactly(code);
+                    ReadGameFile(game, manifest, s.Path, s.Offset, code);
                 }
                 if (Convert.ToHexString(SHA1.HashData(code)).ToLowerInvariant()[..16] != s.Hash)
                     throw new InvalidDataException("source hash mismatch");

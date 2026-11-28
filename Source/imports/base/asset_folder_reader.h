@@ -38,6 +38,17 @@ void folder_extract(State& s, const Entry& entry, void* output, size_t count) {
 
 void folder_read_romfs(State& s, uint64_t offset, void* output, size_t count) {
     auto* bytes = static_cast<unsigned char*>(output);
+#ifdef __ANDROID__
+    if (s.container_read) {  // XCI/NSP mode: the patched RomFS image, read and decrypted by the game file reader
+        char* error = nullptr;
+        if (!s.container_read(offset, output, static_cast<intptr_t>(count), &error)) {
+            std::string why = error ? error : "unknown error";
+            if (error) s.container_free(error);
+            fail("Cannot read the game files: " + why);
+        }
+        return;
+    }
+#endif
     std::memset(bytes, 0, count); // RomFS alignment gaps are zero-filled.
     auto it = std::upper_bound(s.ranges.begin(), s.ranges.end(), offset,
         [](uint64_t position, const FolderRange& range) { return position < range.offset; });
@@ -105,6 +116,9 @@ void open_folder(State& s, const std::filesystem::path& root) {
             range.metadata.assign(bytes, bytes + range.size);
         } else {
             if (!relative.starts_with("romfs/")) fail("Invalid extracted RomFS file path");
+#ifdef __ANDROID__
+            if (s.container_read) { s.ranges.push_back(std::move(range)); continue; }  // inside the XCI/NSP
+#endif
             range.path = s.romfs_root.empty() ? folder_path(s, relative) : s.romfs_root / relative;
             if (!std::filesystem::is_regular_file(range.path) || std::filesystem::file_size(range.path) != range.size)
                 fail("Missing or truncated extracted RomFS file: " + relative);
@@ -114,6 +128,7 @@ void open_folder(State& s, const std::filesystem::path& root) {
     if (cursor != data.size()) fail("Unexpected data after extracted asset layout");
     for (const char* required : {"main.image", "subsdk0.image", "subsdk1.image", "sdk.image", "spirv/results.tsv"})
         if (!s.entries.contains(required)) fail(std::string("Missing extracted runtime asset: ") + required);
-    std::fprintf(stderr, "assets: loading directly from extracted folder (%zu RomFS ranges)\n", s.ranges.size());
+    std::fprintf(stderr, "assets: loading directly from %s (%zu RomFS ranges)\n",
+                 s.container_read ? "the chosen game files" : "extracted folder", s.ranges.size());
     s.mode = 1;
 }

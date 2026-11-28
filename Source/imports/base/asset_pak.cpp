@@ -66,6 +66,8 @@ struct State {
     mz_zip_archive zip{};
     std::filesystem::path folder;
     std::filesystem::path romfs_root;  // Android dump mode: RomFS files stay in the user's extracted game folder
+    int (*container_read)(uint64_t,void*,intptr_t,char**)=nullptr;  // Android XCI/NSP mode: the RomFS stays in them
+    void (*container_free)(void*)=nullptr;
     std::vector<FolderRange> ranges;
     int mode=0;
     std::string failure;
@@ -245,16 +247,23 @@ void open_dump(State& s,const char* game){
     auto release=reinterpret_cast<Free>(dlsym(lib,"catherine_shader_free"));
     if(!prepare||!bake||!release)fail("The game folder reader is incomplete");
     const std::string out=(catherine_data_root()/"dump-assets").string();
-    std::fprintf(stderr,"assets: game folder %s\n",game);
+    // A regular file instead of a folder: the start screen's list of chosen XCI/NSP files and prod.keys.
+    const bool containers=std::filesystem::is_regular_file(game);
+    if(containers){
+        s.container_read=reinterpret_cast<int(*)(uint64_t,void*,intptr_t,char**)>(dlsym(lib,"catherine_container_read"));
+        s.container_free=release;
+        if(!s.container_read)fail("The game file reader is incomplete");
+    }
+    std::fprintf(stderr,"assets: %s %s\n",containers?"game files":"game folder",game);
     char* error=nullptr;
     int prepared;
     {GuestRangeHold hold;prepared=prepare(game,out.c_str(),&error);}
     if(!prepared){
         std::string why=error?error:"unknown error";
         if(error)release(error);
-        fail("The selected game folder cannot be used: "+why);
+        fail(std::string(containers?"The chosen game files cannot be used: ":"The selected game folder cannot be used: ")+why);
     }
-    s.romfs_root=game;
+    if(!containers)s.romfs_root=game;
     open_folder(s,out);
     if(s.mode!=1)fail("The prepared game folder layout is missing");
     std::string cache=(catherine_data_root()/"shader-cache").string(),root=game;
