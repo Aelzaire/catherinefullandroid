@@ -54,6 +54,9 @@ SDL_Window* window;
 const char* surface_extension;
 std::atomic<uint64_t> drawable_size{0};
 std::atomic<bool> minimized{false};
+#if defined(__ANDROID__)
+std::atomic<bool> android_backgrounded{false};  // set from SDL's Java thread as the app pauses (event watch)
+#endif
 std::atomic<uint64_t> presented_frames{0};
 struct WindowMode {
     bool fullscreen;
@@ -425,6 +428,15 @@ extern "C" int catherine_linux_run(int (*guest)()) {
 #if defined(__ANDROID__)
     // Prime SDL's one-time JNI lookups on this ordinary thread; guest fibers must not trigger them later.
     (void)SDL_GetHint(SDL_HINT_AUDIODRIVER);
+    // Event watches run on the thread that sends the event: these come from the Java thread in onPause/onResume,
+    // before the surface goes away, while this thread's event loop is blocked for the pause.
+    SDL_AddEventWatch([](void*,SDL_Event* event) {
+        if (event->type==SDL_APP_WILLENTERBACKGROUND || event->type==SDL_APP_DIDENTERBACKGROUND)
+            android_backgrounded.store(true);
+        else if (event->type==SDL_APP_DIDENTERFOREGROUND)
+            android_backgrounded.store(false);
+        return 1;
+    },nullptr);
 #endif
     const bool hidden = headless();
     const auto config=catherine::host_settings();
@@ -705,8 +717,33 @@ uint64_t controller_binding_map() {return catherine::pad_binding_map();}
 #endif
 void* create_window() {return window;}
 void release_window(void*) {}
+#if defined(__ANDROID__)
+// Sleep, home or the lock screen destroy the app's surface; a new ANativeWindow comes back on resume. SDL's
+// event loop is blocked while the app is paused, so the renderer reads the window here directly: no window or a
+// minimized one means wait (nvn_vk_async_skin holds the game there), and a different window means a new surface.
+ANativeWindow* native_window() {
+    SDL_SysWMinfo info;
+    SDL_VERSION(&info.version);
+    return window && SDL_GetWindowWMInfo(window,&info) ? info.info.android.window : nullptr;
+}
+std::atomic<uint64_t> android_generation{1};
+std::atomic<ANativeWindow*> android_window{nullptr};
+uint64_t window_generation() {
+    ANativeWindow* current=native_window();
+    ANativeWindow* seen=android_window.load();
+    if (current && current!=seen && android_window.compare_exchange_strong(seen,current)) {
+        if (seen) std::fprintf(stderr,"Android window replaced (back from the background)\n");
+        android_generation.fetch_add(1);
+    }
+    return android_generation.load();
+}
+bool window_minimized() {
+    return android_backgrounded.load() || !native_window() || (window && (SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED));
+}
+#else
 uint64_t window_generation() {return 1;}
 bool window_minimized() {return minimized.load();}
+#endif
 void window_size(uint32_t& width,uint32_t& height) {
     const uint64_t size=drawable_size.load();
     width=size>>32;height=uint32_t(size);

@@ -845,7 +845,13 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     if (!init()) return;
     if (!async_gpu() || pipelined()) free_retired_images(async_gpu() ? frame_completed() : UINT64_MAX);
     if (plat::headless()) return present_headless(texture);
+#ifdef __ANDROID__
+    // In the background (sleep, home, lock screen) there is no surface: hold the game here, under the GPU lock, so
+    // it pauses as a suspended Switch would instead of playing on unseen. The window comes back new on resume.
+    while (plat::window_minimized()) plat::sleep_ns(50'000'000);
+#else
     if (plat::window_minimized()) return;
+#endif
     if (plat::window_generation() != g_window_gen) {  // Android: a new window after home or the lock screen
         release_swapchain();
         log("nvn/vk: new window: surface and swapchain re-made");
