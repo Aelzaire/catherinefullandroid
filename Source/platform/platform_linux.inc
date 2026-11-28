@@ -38,6 +38,9 @@ extern "C" void catherine_linux_freeze_saves();
 
 
 namespace {
+#if defined(__ANDROID__)
+std::atomic<unsigned> audio_underruns{0};
+#endif
 using namespace nx::plat;
 SDL_Window* window;
 const char* surface_extension;
@@ -112,7 +115,8 @@ void update_window_title(uint64_t now) {
                   area.empty()?"":"  -  ",area.c_str(),fps,cap.c_str());
     SDL_SetWindowTitle(window,title);
 #if defined(__ANDROID__)
-    if (fps < limit - 3 || !limit) std::fprintf(stderr,"perf: %.1f FPS (%s)\n",fps,area.c_str());
+    const unsigned underruns=audio_underruns.exchange(0,std::memory_order_relaxed);
+    if (fps < limit - 3 || !limit || underruns) std::fprintf(stderr,"perf: %.1f FPS (%s) audio underruns %u\n",fps,area.c_str(),underruns);
 #endif
 }
 
@@ -736,6 +740,9 @@ void audio_callback(void*,Uint8* output,int bytes) {
         }
     }
     for (size_t i=0;i<done;++i) audio_done(completed[i]);
+#if defined(__ANDROID__)
+    if (remaining) audio_underruns.fetch_add(1,std::memory_order_relaxed);
+#endif
 }
 }
 namespace nx::plat {

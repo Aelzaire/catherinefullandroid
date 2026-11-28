@@ -166,6 +166,7 @@ int main(int argc, char **argv) {
     mkdir(executable, 0700);
     setenv("CATHERINE_DATA_DIR", executable, 1);
     { extern void catherine_android_log_init(const char *); catherine_android_log_init(executable); }
+    if (!getenv("CATHERINE_NO_PROFILER")) { extern void catherine_android_profiler_start(void); catherine_android_profiler_start(); }
     fprintf(stderr, "Catherine Android: data folder %s\n", executable);
 #else
     ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
