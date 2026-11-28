@@ -472,7 +472,7 @@ sealed class GameContainers
 
     static List<(string Name, FileStorage Data)> Partition(FileStorage s, string what)
     {
-        var head = s.ReadBytes(0, Math.Min(0x10, (int)s.Length));
+        var head = s.ReadBytes(0, (int)Math.Min(0x10, s.Length));
         string magic = Encoding.ASCII.GetString(head, 0, 4);
         bool hfs = magic == "HFS0";
         if (!hfs && magic != "PFS0") throw new InvalidDataException(what + " is not a valid " + (what.EndsWith(".xci", StringComparison.OrdinalIgnoreCase) ? "XCI" : "NSP") + " (no PFS0/HFS0 header; NSZ/XCZ compressed files are not supported)");
@@ -505,8 +505,9 @@ sealed class GameContainers
         if (file.Length >= 0x200 && Encoding.ASCII.GetString(file.ReadBytes(0x100, 4)) == "HEAD")
         {
             var header = file.ReadBytes(0x130, 16);
-            long rootOffset = BinaryPrimitives.ReadInt64LittleEndian(header), rootSize = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(8));
-            var root = Partition(file.Sub(rootOffset, rootSize, what), what);
+            // 0x130: the root HFS0's offset; 0x138 is only its header's size, and its partitions run to the end.
+            long rootOffset = BinaryPrimitives.ReadInt64LittleEndian(header);
+            var root = Partition(file.Sub(rootOffset, file.Length - rootOffset, what), what);
             var all = new List<(string, FileStorage)>();
             foreach (var (name, data) in root)
                 if (name == "secure" || name == "normal" && data.Length > 0x10)
@@ -537,7 +538,7 @@ sealed class GameContainers
                 if (name.EndsWith(".tik", StringComparison.OrdinalIgnoreCase) && data.Length >= 0x2C0)
                 {
                     var tik = data.ReadBytes(0, 0x2C0);
-                    if (tik[0x141] != 0) throw new InvalidDataException(name + " is a personalized ticket, which only the console that bought it can use. Use a dump with a common ticket.");
+                    if (tik[0x281] != 0) throw new InvalidDataException(name + " is a personalized ticket, which only the console that bought it can use. Use a dump with a common ticket.");
                     keys.TitleKeys[Convert.ToHexString(tik, 0x2A0, 16)] = tik.AsSpan(0x180, 16).ToArray();
                 }
                 else if (name.EndsWith(".nca", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".cnmt.nca", StringComparison.OrdinalIgnoreCase))
@@ -552,8 +553,12 @@ sealed class GameContainers
         {
             var nca = new Nca(data, name, keys);
             if (nca.ContentType != 0) continue;
-            if (nca.TitleId == BaseTitle) base_ = nca;
-            else if (nca.TitleId == UpdateTitle) update = nca;
+            Console.Error.WriteLine($"Game files: {name} title {nca.TitleId:X16} keygen {nca.KeyGeneration} sections " +
+                string.Join(" ", Enumerable.Range(0, 4).Where(nca.SectionExists).Select(i => $"{i}:fs{nca.FsHeader(i)[2]}/hash{nca.FsHeader(i)[3]}/enc{nca.FsHeader(i)[4]}")));
+            // An update's program NCA carries the base title ID too; its RomFS is a BKTR patch (encryption 4).
+            bool isPatch = Enumerable.Range(0, 4).Any(i => nca.SectionExists(i) && nca.FsHeader(i)[4] == 4);
+            if (nca.TitleId == UpdateTitle || nca.TitleId == BaseTitle && isPatch) update = nca;
+            else if (nca.TitleId == BaseTitle) base_ = nca;
             else otherPrograms.Add(nca.TitleId);
         }
         if (base_ == null)
