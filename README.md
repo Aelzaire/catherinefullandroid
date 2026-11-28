@@ -1,163 +1,102 @@
-# Catherine: Full Body PC Port
+# Catherine: Full Body for Android
 
-Based on the Switch version of the game, there was a shadps4 wrapper of this game available but that version is still locked to 30fps and is more of a no-frill type of recomp. I'm still going to thank and appreciate its existence though, because this was what got me interested in the game again.
+An Android build of [ThreeToucansInATrenchcoat](https://github.com/ThreeToucansInATrenchcoat)'s
+[Catherine: Full Body PC port](https://github.com/ThreeToucansInATrenchcoat/catherinefullbody), for arm64 handhelds
+and phones with Vulkan. It is developed and tested on an **AYN Thor** (Snapdragon 8 Gen 2, Adreno 740, Android 13).
 
-I will say this has been a way more complicated port than anything else I've released so I'm less confident about this one.
+> **Credit:** the recompilation, renderer, 60 FPS patches, PC menus and options, prompt artwork and everything else
+> that makes the game run are ThreeToucansInATrenchcoat's work. This fork only brings that port to Android.
+> Please support and star [the original project](https://github.com/ThreeToucansInATrenchcoat/catherinefullbody).
+
+No game files, keys or copyrighted game content are included. You need your own copy of the game, dumped from your
+own Switch.
 
 ## Features
 
-- Native Windows and Linux support.
-- 60 FPS by default, with an uncapped option. Code patches and interpolation enable higher frame rates, You'd be surprised just how many things broke when you go over 30 fps, most have been fixed but there may be minor things left that still run at the wrong speed.
-- Full keyboard and mouse support.
-- Button prompts switch automatically between keyboard and mouse icons and the active controller’s icons.
-- Updated Menus, Xbox controllers and more now have updated tutorials.
-- Real game configuration options that are inside of the game like a real PC game. Includes things like MSAA anti-aliasing and FMV smoothing.
-- Local co-op. Online play had to be removed. Babel Pair and Colosseum automatically use local co-op and stay greyed out until two distinct input devices are connected and assigned.
+Everything from the PC port (60 FPS, the in-game PC options menu, local co-op, updated tutorials), plus:
 
-## Screenshots
+- **Play from your own XCI or NSP files.** Pick the game and the 1.0.1 update with your console's `prod.keys`. They
+  are read where they are, decrypted on the fly. Nothing is extracted or copied. An extracted game folder works too.
+- **Shaders translated on the device** the first time you play, in the background, then cached.
+- **Switch-layout controls** for handhelds like the Thor (A right, B bottom, X top, Y left), with prompts that match
+  the labels, and a choice of Switch, Xbox or PlayStation prompt art in the game's options.
+- **Controller vibration** through Android's haptics.
+- **Pink Catherine-themed start screen**, with an option to launch straight into the game.
+- **In-game menu on Back** (or Select + Start): resume, toggle auto-launch, go back to the game files and saves
+  screen, or quit cleanly (saves are finished first).
+- **Switch save import and export** (`system_dat`, the same file JKSV and Checkpoint use), so you can carry a save
+  between your Switch and Android.
+- Sleep/wake and app switching keep the game running.
 
-Piano menu and gameplay captures: 3840×2160, MSAA 8×, and 8192×8192 shadows on Windows.
+## Required game version
 
-![The piano-key main menu at 4K with MSAA 8x](screenshots/piano-main-menu-4k-msaa8-alpha23.webp)
-
-<details>
-<summary>Configuration and bindings (4K)</summary>
-
-| | |
-| --- | --- |
-| ![Game](screenshots/config-game.webp)<br>Game | ![Display](screenshots/config-display.webp)<br>Display |
-| ![Controls](screenshots/config-controls.webp)<br>Controls | ![System](screenshots/config-system.webp)<br>System |
-| ![Audio](screenshots/config-audio.webp)<br>Audio | ![Player 1 bindings](screenshots/config-player-1-bindings.webp)<br>Player 1 bindings |
-| ![Player 2 bindings](screenshots/config-player-2-bindings.webp)<br>Player 2 bindings |  |
-
-</details>
-
-<details>
-<summary>Eight puzzle stages and two confessional landings (4K)</summary>
+Only this exact release works:
 
 | | |
 | --- | --- |
-| ![Stage 1, Floor 1](screenshots/puzzle-stage-01-floor-01.webp)<br>Stage 1, Floor 1 | ![Stage 2, Floor 2](screenshots/puzzle-stage-02-floor-02.webp)<br>Stage 2, Floor 2 |
-| ![Stage 3, Floor 1](screenshots/puzzle-stage-03-floor-01.webp)<br>Stage 3, Floor 1 | ![Stage 5, Floor 2](screenshots/puzzle-stage-05-floor-02.webp)<br>Stage 5, Floor 2 |
-| ![Stage 6, Floor 4](screenshots/puzzle-stage-06-floor-04.webp)<br>Stage 6, Floor 4 | ![Stage 7, Floor 1](screenshots/puzzle-stage-07-floor-01.webp)<br>Stage 7, Floor 1 |
-| ![Stage 8, Floor 1](screenshots/puzzle-stage-08-floor-01.webp)<br>Stage 8, Floor 1 | ![Stage 9, Floor 6](screenshots/puzzle-stage-09-floor-06.webp)<br>Stage 9, Floor 6 |
-| ![Quadrangle landing after Stage 5, Floor 2](screenshots/landing-quadrangle-05-02.webp)<br>Quadrangle landing after Stage 5, Floor 2 | ![Day 9, fifth landing](screenshots/landing-day-09-fifth.webp)<br>Day 9, fifth landing |
+| Game | Catherine: Full Body (Nintendo Switch) |
+| Region | **US release**, title ID `0100BF00112C0000` |
+| Update | **1.0.1** (v131072), update title ID `0100BF00112C0800` |
+| Build ID | `93A79C77DA81F7F15DB021C5C7431EB46863D89C` |
 
-</details>
+Other regions or versions won't load. The start screen shows this too, and if the files don't match it says what's
+wrong.
 
-## Installation
+## How to get the game running
 
-1. Decrypt and extract your own North American or European Switch copy (`0100BF00112C0000`) with update **1.0.1**, using a tool such as NSPUnpacker. You MUST unpack the update together with the base game.
+### What you need
 
-2. Launch `Catherine.exe` on Windows or `./catherine` from the extracted Linux release folder, then select the extracted folder.
-   
-3. Setup builds `assets.pak`, then generates the Vulkan shaders.
+- An arm64 Android device with Vulkan 1.3 (Android 10 or newer). Around 16 GB of free space for the game files.
+- Your own dump of the game in one of these forms:
+  - **Base game NSP + 1.0.1 update NSP**, or
+  - **an XCI with the 1.0.1 update built in** (an XCI without it needs the update NSP as well), or
+  - **an extracted folder** with `exefs` and `romfs`, the update applied.
+- **`prod.keys`** from your own console (only for XCI/NSP files), dumped with Lockpick_RCM.
 
-The update is usually unpacked with the main game. It can also be extracted separately; if so, select its folder when setup asks for the update files.
+NSZ/XCZ compressed files aren't supported; decompress them to NSP/XCI first.
 
-Linux setup also needs SPIRV-Tools and either KDialog or Zenity. See the [Windows setup guide](Source/resources/INSTALL-ASSETS.txt) for more details.
+### Steps
 
-### Example extracted folder structure
+1. **Install the app.** Download `CatherineFullBody.apk` from the [releases](../../releases) page and install it
+   (allow installs from your browser or file manager when Android asks).
+2. **Copy your files to the device.** Put the XCI/NSP files (or the extracted folder) and `prod.keys` in one folder,
+   for example `Games/Catherine`. Internal storage or an SD card both work. `prod.keys` is also found automatically
+   in `switch/prod.keys`, where emulators keep it.
+3. **Open Catherine Full Body** and tap **Choose game files**.
+4. **Allow "All files access"** when asked, then come back to the app. This lets the game read your files where they
+   are.
+5. **Pick your files.** The easiest way is **Choose folder** on the folder from step 2: the game, update and keys
+   are filled in from it. You can also pick each file with the Game, Update and Keys buttons. If your XCI has the
+   update built in, the Update button greys out by itself. Tap **Use these files**.
+6. **Tap Play.** The first start prepares the game (a few seconds) and translates shaders in the background, so the
+   first minutes can stutter a little. Later starts are quick.
 
-Typical layout when the game and update are extracted together:
+To carry on a Switch save, tap **Import save** on the start screen and pick your `system_dat` (or a JKSV zip
+holding it) before playing. **Export save** writes it back out for your Switch.
 
-```text
-ExtractedGame/
-├── exefs/
-│   ├── main
-│   ├── sdk
-│   └── ...
-└── romfs/
-    └── data/
-        ├── Base.cpk
-        ├── Model.cpk
-        ├── movie/
-        ├── movie2/
-        └── ...
-```
+### Tips
 
-Select `ExtractedGame`, keeping all files inside it. `...` means other files are omitted from this example.
+- Press **Back** (or Select + Start) in the game for the menu: resume, launch-straight-in toggle, game files &
+  saves, quit.
+- Tick **Launch straight into the game** to skip the start screen. If the files go missing or fail to open, it
+  pauses itself until the game starts again.
+- Button prompt style (Switch, Xbox, PlayStation) is in the game's own options menu.
 
-## Launcher integration
+### If something goes wrong
 
-Release packaging includes `recomplauncher.json` for [Recomp Launcher](https://recomplauncher.com)
-and compatible [Quiver Launcher](https://quiverlauncher.com) versions. Select your extracted game folder;
-select the extracted 1.0.1 update separately only if it is not already merged.
-Recomp Launcher runs setup without a separate setup window. Quiver reads the
-same launch/settings profile; its catalog supplies the game/update selections and
-save-backup locations, and Catherine's own setup window handles the first launch.
+| Message | What to do |
+| --- | --- |
+| "These files are not the US Catherine: Full Body" | You have another region. Only the US release works. |
+| "The 1.0.1 update was not found" | Add the update NSP (`0100BF00112C0800`), or use an XCI with the update built in. |
+| "prod.keys has no ..." | Your keys are older than the game. Dump them again from an up-to-date console. |
+| "personalized ticket" | That NSP's ticket is tied to the console that bought it. Use a dump with a common ticket. |
+| "can't be opened by path" | Pick the file from the device's storage rather than Recent, or use Choose folder. |
 
-Launcher-managed sessions use `RECOMPLAUNCHER_DATA` for `assets.pak`, saves,
-settings and logs, with disposable caches under `cache/`. Ordinary launches keep
-using the folder beside the executable. Existing standalone saves are not moved
-or overwritten; copy `save.dat` and `catherine-settings.ini` into the launcher's
-`recompdata` folder to continue an existing game there.
+## Building from source
 
-The same executable supports `--prepare --game=FOLDER --update=FOLDER` for setup
-without starting the game. Omit `--update` when the update is merged. Without
-`RECOMPLAUNCHER_DATA`, setup uses the executable's folder. No game files or keys
-are included in the release. See [launcher integration notes](Source/launcher-integration.md)
-for validation and the remaining optional integrations.
+See [Source/android/README.md](Source/android/README.md). The Android build compiles the PC port's own sources with
+the Android NDK, and adds the start screen, the XCI/NSP reader and on-device shader translation
+(`Source/shader_translator_android/`).
 
-## Compile from source
-
-Clone the repository and run these commands from its folder. Game files are not needed to compile.
-
-### Linux
-
-Install Git, Python 3, Clang, LLD, **.NET SDK 10.0.203** (the exact version pinned in `global.json`), pkg-config, make, xz, and development packages for Vulkan, SDL2, Cairo, and OpenSSL. The CI build uses Ubuntu 24.04.
-
-Fetch the matching Vulkan headers, then build FFmpeg and the game from the repository root:
-
-```sh
-mkdir -p Build
-git clone --depth 1 --branch v1.4.363 https://github.com/KhronosGroup/Vulkan-Headers.git Build/vulkan-headers
-export CATHERINE_VULKAN_INCLUDE="$PWD/Build/vulkan-headers/include"
-python3 Source/tools/check_ci_toolchain.py
-bash Source/tools/build_bundled_ffmpeg.sh 2
-python3 build.py --jobs 2
-./Build/catherine
-```
-
-The header clone is a one-time setup step. System Vulkan headers alone must be version 1.4.363 or newer. Keep `ffmpeg-runtime/` beside the executable for bundled playback. Linux requires an x86-64-v3-capable CPU. The default Linux build uses O3 and ThinLTO. Use `--pgo` with a [locally trained Linux profile](Source/native-renderer/README.md#linux-profile-guided-builds).
-
-### Windows
-
-Install Git, Python 3, **.NET SDK 10.0.203** (pinned in `global.json`), and Visual Studio with the C++ desktop workload, LLVM/Clang tools and Windows SDK. The selected compiler profile was produced with LLVM 22.1.3; use that version for the matching local toolchain.
-
-The recorded Windows recipes require the repository at `C:\catherine\recomp` (or a directory junction there pointing to your checkout). In that checkout, open Developer PowerShell and run:
-
-```powershell
-New-Item -ItemType Directory -Force Build\obj | Out-Null
-git clone --depth 1 --branch v1.4.363 https://github.com/KhronosGroup/Vulkan-Headers.git Build/vulkan-headers
-$vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-$vs = & $vswhere -latest -products '*' -property installationPath
-$clang = "$vs/VC/Tools/Llvm/x64/bin/clang.exe"
-& $clang --version
-python Source/tools/prepare_windows_ci.py --clang "$clang"
-python Source/tools/check_ci_toolchain.py
-python build.py --jobs 2
-```
-
-The header clone is a one-time setup step. If LLVM is installed separately, set `$clang` to its `clang.exe` before running `prepare_windows_ci.py`; `clang++.exe` and `llvm-rc.exe` must be in the same directory. That script updates the local build manifest for your compiler and downloaded Vulkan headers.
-
-The executable is `Build\catherine.exe`.
-
-The default build now includes native GPU skinning, the selected CPU/rendering
-optimizations and higher-resolution shadows. The O3 + ThinLTO compiler profile is
-included in the repository; a separate experimental source folder is unnecessary.
-See [the native renderer build notes](Source/native-renderer/README.md) for source
-layout and verification commands.
-
-## Planned Updates in Order of Importance
-
-- Support for other versions of the game. This is HIGH priority, I will be working on this after build 2.4!
-- More configuration options like FSR and DLSS.
-- Restore the voting system. Other online features are outside my plans, but forks and pull requests are welcome.
-- A custom level editor.
-
-## AI
-
-<img width="244" height="394" alt="image" src="https://github.com/user-attachments/assets/3bb8e7af-bc77-4e6d-b2b1-a63202bbcd04" />
-
-Yea.
+For the Windows and Linux PC port, its features, screenshots and build instructions, see
+[the original repository](https://github.com/ThreeToucansInATrenchcoat/catherinefullbody).

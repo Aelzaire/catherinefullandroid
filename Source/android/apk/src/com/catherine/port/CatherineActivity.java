@@ -1,0 +1,336 @@
+package com.catherine.port;
+
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.system.Os;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLControllerManager;
+
+// The game. Runs in its own process (":game", AndroidManifest.xml) so the menu can end it and go back to the start
+// screen. Back (or - and + together) opens a pink menu over the game, which pauses while it is open.
+public class CatherineActivity extends SDLActivity {
+    // Source/platform/platform_linux.inc: the menu holds the game like the background does; saves are flushed and
+    // locked before the process ends.
+    static native void nativeMenuOpen(boolean open);
+    static native void nativeFreezeSaves();
+
+    final Handler handler = new Handler(Looper.getMainLooper());
+    FrameLayout menu;
+    Button resume;
+    CheckBox auto;
+    boolean minusHeld, plusHeld, nativeReady;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        // The game files chosen on the start screen (an extracted folder, or the list of XCI/NSP files and keys);
+        // read by imports/base/asset_pak.cpp.
+        String folder = getIntent() != null ? getIntent().getStringExtra(LauncherActivity.KEY_FOLDER) : null;
+        if (folder == null) folder = LauncherActivity.gameSource(this, prefs());
+        try {
+            if (folder != null) Os.setenv("CATHERINE_GAME_FOLDER", folder, true);
+        } catch (Exception ignored) {
+        }
+        super.onCreate(saved);
+        nativeReady = !SDLActivity.mBrokenLibraries;
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 28)
+            w.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        immersive();
+    }
+
+    @Override
+    protected String[] getLibraries() {
+        return new String[] { "SDL2", "avutil", "avcodec", "swscale", "main" };
+    }
+
+    @SuppressWarnings("deprecation")
+    SharedPreferences prefs() { return getSharedPreferences(LauncherActivity.PREFS, MODE_MULTI_PROCESS); }
+
+    // ---- full screen ----
+
+    // Hide the status and navigation bars. Android brings them back after sleep or the home screen, which shrank the
+    // game's surface; the renderer re-makes its swapchain when the size changes, and this puts the bars away again.
+    @SuppressWarnings("deprecation")
+    void immersive() {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        immersive();
+        handler.postDelayed(this::immersive, 600);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) immersive();
+    }
+
+    // ---- vibration ----
+
+    Vibrator vibrator;
+
+    // Called from the game's rumble worker (Source/platform/platform_linux.inc): 0 stops, 1-255 is the strength.
+    // A value holds until the next call, like the Switch's vibration values.
+    public void vibrate(int strength) {
+        try {
+            if (vibrator == null) {
+                vibrator = Build.VERSION.SDK_INT >= 31
+                        ? ((VibratorManager) getSystemService(VIBRATOR_MANAGER_SERVICE)).getDefaultVibrator()
+                        : (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            if (strength <= 0 || (!vibrator.hasAmplitudeControl() && strength < 96)) {  // on/off motors: skip faint rumble
+                vibrator.cancel();
+                return;
+            }
+            int amplitude = vibrator.hasAmplitudeControl() ? Math.min(strength, 255) : VibrationEffect.DEFAULT_AMPLITUDE;
+            vibrator.vibrate(VibrationEffect.createOneShot(60000, amplitude));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (vibrator != null) vibrator.cancel();
+    }
+
+    // ---- menu ----
+
+    boolean menuOpen() { return menu != null && menu.getVisibility() == View.VISIBLE; }
+
+    // The menu keeps its own selection (the selected state draws the white ring) rather than Android focus: in touch
+    // mode, or with a d-pad that reports as a hat axis, focus never reached the buttons and SDL kept the input.
+    final java.util.ArrayList<View> items = new java.util.ArrayList<>();
+    int selected;
+    ScrollView scroll;
+    float lastAxis;
+
+    void select(int index) {
+        if (items.isEmpty()) return;
+        items.get(selected).setSelected(false);
+        selected = Math.max(0, Math.min(items.size() - 1, index));
+        View item = items.get(selected);
+        item.setSelected(true);
+        if (scroll != null) {
+            android.graphics.Rect r = new android.graphics.Rect();
+            item.getDrawingRect(r);
+            scroll.offsetDescendantRectToMyCoords(item, r);
+            scroll.requestChildRectangleOnScreen(scroll.getChildAt(0), r, false);
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (menuOpen()) {
+            switch (code) {
+            case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_ESCAPE:
+                if (!down) closeMenu();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (down) select(selected - 1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (down) select(selected + 1);
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_BUTTON_START:
+                if (!down && !items.isEmpty() && items.get(selected).isEnabled()) items.get(selected).performClick();
+                return true;
+            default:
+                return true;  // nothing reaches the paused game
+            }
+        }
+        // Back from the system (button or gesture): not a gamepad SDL reads, where Back can be the Minus button.
+        if (code == KeyEvent.KEYCODE_BACK && !SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId())) {
+            if (!down && event.getRepeatCount() == 0) openMenu();
+            return true;
+        }
+        // Minus and Plus together open it too (the game still sees the presses).
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT) minusHeld = down;
+        if (code == KeyEvent.KEYCODE_BUTTON_START) plusHeld = down;
+        if (down && minusHeld && plusHeld && event.getRepeatCount() == 0) {
+            minusHeld = plusHeld = false;
+            handler.post(this::openMenu);
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    // D-pads that report as a hat, and the left stick, move the selection while the menu is open.
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (!menuOpen()) return super.dispatchGenericMotionEvent(event);
+        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                && event.getAction() == MotionEvent.ACTION_MOVE) {
+            float y = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            if (Math.abs(y) < 0.5f) y = event.getAxisValue(MotionEvent.AXIS_Y);
+            int step = y > 0.5f ? 1 : y < -0.5f ? -1 : 0;
+            int last = lastAxis > 0.5f ? 1 : lastAxis < -0.5f ? -1 : 0;
+            if (step != 0 && step != last) select(selected + step);
+            lastAxis = y;
+            return true;
+        }
+        return true;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (menuOpen()) closeMenu();
+        else openMenu();
+    }
+
+    void buildMenu() {
+        menu = new FrameLayout(this);
+        menu.setBackgroundColor(Color.argb(170, 8, 2, 8));
+        menu.setClickable(true);  // keep touches off the game
+
+        // Logo on the left, actions on the right: short landscape screens fit it, and it scrolls if they don't.
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(Theme.card(this, 235));
+        int pad = (int) Theme.dp(this, 24);
+        card.setPadding(pad, pad, pad, pad);
+
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setGravity(Gravity.CENTER_HORIZONTAL);
+        brand.addView(Theme.logo(this), new LinearLayout.LayoutParams((int) Theme.dp(this, 230), LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView paused = new TextView(this);
+        paused.setText("Paused");
+        paused.setTextColor(Theme.PINK_LIGHT);
+        paused.setTextSize(14);
+        paused.setLetterSpacing(0.3f);
+        paused.setGravity(Gravity.CENTER);
+        paused.setPadding(0, (int) Theme.dp(this, 12), 0, 0);
+        brand.addView(paused);
+        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        brandParams.rightMargin = (int) Theme.dp(this, 24);
+        card.addView(brand, brandParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        int width = (int) Theme.dp(this, 300);
+        resume = Theme.button(this, "Resume", true, v -> closeMenu());
+        actions.addView(resume, params(width, 0));
+        auto = Theme.checkBox(this, "Launch straight into the game");
+        auto.setOnClickListener(v -> {
+            SharedPreferences.Editor edit = prefs().edit().putBoolean(LauncherActivity.KEY_AUTO, auto.isChecked());
+            if (auto.isChecked()) edit.putBoolean(LauncherActivity.KEY_FAILED, false);
+            edit.commit();
+        });
+        actions.addView(auto, params(width, 10));
+        Button setup = Theme.button(this, "Game files & saves", false, v -> leave(true));
+        actions.addView(setup, params(width, 10));
+        Button quit = Theme.button(this, "Quit game", false, v -> leave(false));
+        actions.addView(quit, params(width, 10));
+        items.clear();
+        items.add(resume);
+        items.add(auto);
+        items.add(setup);
+        items.add(quit);
+        for (View item : items) item.setFocusable(false);  // the selection above, not Android focus
+        card.addView(actions);
+
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(card);
+        menu.addView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        addContentView(menu, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    LinearLayout.LayoutParams params(int width, int top) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.topMargin = (int) Theme.dp(this, top);
+        return p;
+    }
+
+    void openMenu() {
+        if (menuOpen()) return;
+        if (menu == null) buildMenu();
+        auto.setChecked(prefs().getBoolean(LauncherActivity.KEY_AUTO, false));
+        menu.setVisibility(View.VISIBLE);
+        menu.bringToFront();
+        lastAxis = 0;
+        selected = 0;
+        for (View item : items) item.setSelected(false);
+        select(0);
+        scroll.scrollTo(0, 0);
+        if (vibrator != null) vibrator.cancel();
+        if (nativeReady) nativeMenuOpen(true);
+    }
+
+    void closeMenu() {
+        if (!menuOpen()) return;
+        menu.setVisibility(View.GONE);
+        if (nativeReady) nativeMenuOpen(false);
+        if (SDLActivity.mSurface != null) SDLActivity.mSurface.requestFocus();
+        immersive();
+    }
+
+    // Ends the game: saves are flushed and locked first (a save being written finishes), then the process exits.
+    // With toSetup the start screen opens without starting the game again.
+    void leave(boolean toSetup) {
+        menu.setEnabled(false);
+        new Thread(() -> {
+            Thread flush = new Thread(() -> { if (nativeReady) nativeFreezeSaves(); });
+            flush.start();
+            try { flush.join(3000); } catch (InterruptedException ignored) {}
+            runOnUiThread(() -> {
+                if (toSetup) {
+                    Intent start = new Intent(this, LauncherActivity.class);
+                    start.putExtra(LauncherActivity.EXTRA_STAY, true);
+                    start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(start);
+                }
+                finishAndRemoveTask();
+                handler.postDelayed(() -> Process.killProcess(Process.myPid()), 300);
+            });
+        }).start();
+    }
+}
