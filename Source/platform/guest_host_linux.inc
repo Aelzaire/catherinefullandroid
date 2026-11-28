@@ -239,9 +239,41 @@ static void finish_thread(void *argument) {
     CloseHandle(thread);
 }
 
+#if defined(__ANDROID__)
+// Keep guest threads off the little cores: the scheduler often parks busy game threads there on big.LITTLE
+// SoCs (Snapdragon 8 Gen 2: cpu0-2 Cortex-A510). Cores whose cpu_capacity is the lowest are excluded.
+static void android_prefer_big_cores(void) {
+    static cpu_set_t mask;
+    static int ready = -1;
+    if (ready < 0) {
+        int capacity[CPU_SETSIZE] = {0}, lowest = 1 << 30, highest = 0, count = 0;
+        for (int cpu = 0; cpu < 16; ++cpu) {
+            char path[96];
+            snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", cpu);
+            FILE *f = fopen(path, "r");
+            if (!f) continue;
+            if (fscanf(f, "%d", &capacity[cpu]) == 1 && capacity[cpu] > 0) {
+                if (capacity[cpu] < lowest) lowest = capacity[cpu];
+                if (capacity[cpu] > highest) highest = capacity[cpu];
+                count = cpu + 1;
+            }
+            fclose(f);
+        }
+        CPU_ZERO(&mask);
+        for (int cpu = 0; cpu < count; ++cpu)
+            if (capacity[cpu] > lowest) CPU_SET(cpu, &mask);
+        ready = getenv("CATHERINE_NO_AFFINITY") == NULL && highest > lowest && CPU_COUNT(&mask) >= 3;
+    }
+    if (ready) sched_setaffinity(0, sizeof mask, &mask);
+}
+#endif
+
 static void *run_thread(void *argument) {
     HANDLE thread = argument;
     running_thread = thread;
+#if defined(__ANDROID__)
+    android_prefer_big_cores();
+#endif
     pthread_mutex_lock(&thread->start_lock);
     while (!thread->started) pthread_cond_wait(&thread->start_signal, &thread->start_lock);
     pthread_mutex_unlock(&thread->start_lock);

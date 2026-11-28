@@ -684,7 +684,11 @@ unsigned display_render_height(HostDisplay monitor, bool fullscreen, int window_
 int requested_anti_aliasing() {
     return runtime().anti_aliasing.load(std::memory_order_acquire);
 }
+#if defined(__ANDROID__)
+int button_prompt_style(){return 2;}   // Android: always the Switch's own prompts
+#else
 int button_prompt_style(){return runtime().button_prompts.load(std::memory_order_acquire);}
+#endif
 
 void update_display_mode(HostDisplay monitor) {
     const DisplayMode display = query_display_mode(monitor);

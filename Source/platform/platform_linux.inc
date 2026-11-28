@@ -908,6 +908,9 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
         config.fps=change>=100?values[std::clamp(change-100,0,5)]:step_fps_limit(config.fps,change);
         return store_host_settings(config,true);
     }
+#if defined(__ANDROID__)
+    if (field==PC_BUTTON_PROMPTS) return change?0:2;   // fixed to Switch prompts
+#endif
     if (field==PC_AA || field==PC_MOVIES || field==PC_BUTTON_PROMPTS) {
         constexpr int aa[]{0,1,2,4,8},movies[]{0,60,120,240,-1},prompts[]{0,1,2,3,4};
         const int* values=field==PC_AA?aa:field==PC_MOVIES?movies:prompts;
