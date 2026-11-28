@@ -78,6 +78,11 @@ inline unsigned internal_upscaling_height(int mode, int width, int height, bool 
     for (int candidate : {1080, 1440, 2160})
         if (height >= candidate && width >= candidate * 16 / 9 &&
             (fullscreen || !window_height || window_height >= candidate)) available = candidate;
+#if defined(__ANDROID__)
+    // Android: Auto renders at the Switch's own 720p and scales to the screen. On the Thor the GPU sits at
+    // 401 MHz and 1080p cost 7-12 ms of GPU work per frame; 720p is ~2.25x fewer pixels.
+    if (mode == 1) available = 720;
+#endif
     const int requested = mode == 1 ? available : mode == 2 ? 1080 : mode == 3 ? 1440 : mode == 4 ? 2160 : 720;
     return unsigned(requested < available ? requested : available);
 }

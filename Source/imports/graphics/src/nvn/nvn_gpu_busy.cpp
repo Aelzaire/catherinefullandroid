@@ -86,6 +86,19 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued) {
 
 void gpu_busy_log(uint64_t frames) {
     if (!gpu_busy_on() || !frames) return;
+    static bool caps_logged = false;
+    if (!caps_logged) {
+        caps_logged = true;
+        log("gpu caps: max_gpuclk %llu MHz, devfreq min %llu max %llu MHz, thermal_pwrlevel %llu, min_pwrlevel %llu, "
+            "max_pwrlevel %llu, num_pwrlevels %llu",
+            (unsigned long long)(read_sysfs("/sys/class/kgsl/kgsl-3d0/max_gpuclk") / 1000000),
+            (unsigned long long)(read_sysfs("/sys/class/kgsl/kgsl-3d0/devfreq/min_freq") / 1000000),
+            (unsigned long long)(read_sysfs("/sys/class/kgsl/kgsl-3d0/devfreq/max_freq") / 1000000),
+            (unsigned long long)read_sysfs("/sys/class/kgsl/kgsl-3d0/thermal_pwrlevel"),
+            (unsigned long long)read_sysfs("/sys/class/kgsl/kgsl-3d0/min_pwrlevel"),
+            (unsigned long long)read_sysfs("/sys/class/kgsl/kgsl-3d0/max_pwrlevel"),
+            (unsigned long long)read_sysfs("/sys/class/kgsl/kgsl-3d0/num_pwrlevels"));
+    }
     uint64_t clk = read_sysfs("/sys/class/kgsl/kgsl-3d0/gpuclk");
     uint64_t busy_pct = read_sysfs("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage");
     log("gpu busy: %.2f ms/frame (%.1f parts/frame), span %.2f ms/frame, %llu not ready; clock %llu MHz, busy %llu%%",
