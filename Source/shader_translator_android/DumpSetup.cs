@@ -2,7 +2,6 @@
 // Prepare writes what the PC setup derives from the dump into the app's own folder: the relocated module images and
 // the RomFS layout (CATHDIR1, read by imports/base/asset_folder_reader.h; its romfs/ paths stay in the game folder).
 // Bake translates the game's shaders ahead of play into the runtime translator's cache.
-using System.Security.Cryptography;
 using System.Text;
 using Catherine.AssetSetup;
 
