@@ -778,7 +778,49 @@ void audio_callback_downmix(Uint8* output,int bytes) {
     if (frames) audio_underruns.fetch_add(1,std::memory_order_relaxed);
 }
 #endif
-void audio_callback(void*,Uint8* output,int bytes) {
+#if defined(__ANDROID__)
+// Diagnostic: catherine-audio.wav in the data folder holds 40 s of exactly what reaches the device, from 20 s after
+// audio starts. Pops present in that file come from the game's mix, not from Android's output path.
+// CATHERINE_NO_AUDIO_CAPTURE=1 disables it.
+constexpr size_t kCaptureSkip=48000*20, kCaptureFrames=48000*40;
+std::vector<int16_t> capture_pcm;
+size_t capture_seen=0;
+bool capture_done=false;
+void write_capture() {
+    const char* dir=std::getenv("CATHERINE_DATA_DIR");
+    if (!dir) return;
+    std::string path=std::string(dir)+"/catherine-audio.wav";
+    FILE* f=std::fopen(path.c_str(),"wb");
+    if (!f) return;
+    const uint32_t channels=audio_out_channels,data=uint32_t(capture_pcm.size()*2),rate=48000;
+    auto u32=[&](uint32_t v){std::fwrite(&v,4,1,f);};
+    auto u16=[&](uint16_t v){std::fwrite(&v,2,1,f);};
+    std::fwrite("RIFF",1,4,f);u32(36+data);std::fwrite("WAVEfmt ",1,8,f);u32(16);u16(1);u16(uint16_t(channels));
+    u32(rate);u32(rate*channels*2);u16(uint16_t(channels*2));u16(16);std::fwrite("data",1,4,f);u32(data);
+    std::fwrite(capture_pcm.data(),2,capture_pcm.size(),f);
+    std::fclose(f);
+    std::fprintf(stderr,"Audio capture written: %s (%zu frames)\n",path.c_str(),capture_pcm.size()/channels);
+    std::vector<int16_t>().swap(capture_pcm);
+}
+void capture_audio(const Uint8* output,int bytes) {
+    static const bool off=std::getenv("CATHERINE_NO_AUDIO_CAPTURE")!=nullptr;
+    if (off || capture_done || !audio_out_channels) return;
+    const size_t frames=size_t(bytes)/(2*audio_out_channels);
+    const auto* pcm=reinterpret_cast<const int16_t*>(output);
+    if (capture_seen<kCaptureSkip) {capture_seen+=frames;return;}
+    if (capture_pcm.capacity()==0) capture_pcm.reserve(kCaptureFrames*audio_out_channels);
+    capture_pcm.insert(capture_pcm.end(),pcm,pcm+frames*audio_out_channels);
+    if (capture_pcm.size()>=kCaptureFrames*audio_out_channels) {capture_done=true;std::thread(write_capture).detach();}
+}
+#endif
+void audio_callback_main(void*,Uint8* output,int bytes);
+void audio_callback(void* user,Uint8* output,int bytes) {
+    audio_callback_main(user,output,bytes);
+#if defined(__ANDROID__)
+    capture_audio(output,bytes);
+#endif
+}
+void audio_callback_main(void*,Uint8* output,int bytes) {
 #if defined(__ANDROID__)
     if (audio_out_channels!=audio_channels) { audio_callback_downmix(output,bytes); return; }
 #endif

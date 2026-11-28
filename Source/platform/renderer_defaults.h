@@ -20,11 +20,10 @@ static const char *const catherine_renderer_defaults[][2] = {
         {"NX_DEFERRED_SNAPSHOT", "1"},
         {"NX_GPU_TIMELINE_SYNC", "1"},
 #if defined(__ANDROID__)
-        // Android: one submit per frame, so the game's syncs take the timeline fast path instead of waiting on the
-        // replay's GPU lock (13-15 ms per frame on the Thor with 150-draw parts), and FIFO presentation: the panel
-        // is a fixed 60 Hz and MAILBOX drops frames whenever two presents land in one refresh.
-        {"NX_SUBMIT_CHUNK_DRAWS", "0"},
-        {"NX_FIFO", "1"},
+        // NX_SUBMIT_CHUNK_DRAWS=0 and NX_FIFO=1 were tried on the Thor (2026-11-28): 42 fps instead of ~52, because
+        // unchunked submits turn on async CPU compute (7.5 ms fence waits per frame). Keep the Android defaults.
+        // GPU timestamps (busy ms/frame and the GPU clock) every 60 presents, to tell GPU-bound from sync-bound.
+        {"NX_GPU_PROFILE", "3"},
 #endif
         {"NX_CPU_ASYNC", "1"},
         {"NX_CPU_MORPH", "1"},
