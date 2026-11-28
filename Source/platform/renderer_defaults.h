@@ -7,6 +7,9 @@ static const char *const catherine_renderer_defaults[][2] = {
         // CPU prepares the next frame while the GPU draws this one. Listed first: the first setting of a name wins.
         {"NX_ASYNC_GPU", "0"},
         {"NX_PIPELINED", "2"},
+        // The game builds some shaders at run time, and Android cannot run the shader translator: save the code of any
+        // shader without a translation to shader_misses/, so it can be translated on a PC and copied to assets/spirv.
+        {"NX_DUMP_SHADER_MISSES", "1"},
 #endif
         {"CATHERINE_Q1_NATIVE_SEMAPHORES", "1"},
         {"CATHERINE_FAST_NVN_DRIVER", "1"},
