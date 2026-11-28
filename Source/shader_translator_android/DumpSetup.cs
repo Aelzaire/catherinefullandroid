@@ -33,13 +33,7 @@ static class DumpSetup
         return m.ToArray();
     }
 
-    static AssetManifest LoadManifest(string outDir)
-    {
-        string path = Path.Combine(outDir, "assets-required.json");
-        byte[] bytes = ManifestBytes();
-        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) WriteAtomic(path, bytes);
-        return AssetManifest.Load(path);
-    }
+    static AssetManifest LoadManifest(string outDir) => ManifestJson.Parse(ManifestBytes());
 
     static void WriteAtomic(string path, byte[] bytes)
     {
