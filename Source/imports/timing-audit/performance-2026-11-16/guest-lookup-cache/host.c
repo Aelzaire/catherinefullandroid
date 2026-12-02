@@ -775,7 +775,12 @@ static void load(const char *name,uint64_t base,size_t size) {
         FILE *f=NULL;
         if(!fopen_s(&f,name,"rb") && f) {ok=fread(p,1,size,f)==size;fclose(f);}
     }
-    if(!ok){fprintf(stderr,"Could not load %s%s%s\n",name,!p?": its guest address range is already in use":packed?": ":"",p&&packed?asset_pak_error():"");exit(2);}
+    if(!ok){fprintf(stderr,"Could not load %s%s%s\n",name,!p?": its guest address range is already in use":packed?": ":"",p&&packed?asset_pak_error():"");
+#if defined(__ANDROID__)
+        if(!p)log_mappings_in(base,size);
+        fflush(stderr);_exit(2);  // exit() ran destructors under live Android render threads (abort on a destroyed mutex)
+#endif
+        exit(2);}
 }
 #ifdef _WIN32
 int main(void) {

@@ -94,10 +94,67 @@ size_t VirtualQuery(const void *address, MEMORY_BASIC_INFORMATION *info, size_t 
     return sizeof(*info);
 }
 
+#if defined(__ANDROID__)
+// The guest's fixed ranges (code images at 0x7000000000, stack, TLS, heap) must be free when the game loads them.
+// On some phones (Galaxy Z Fold7, 2026-12-02) the process's own mappings grow down into 0x70xxxxxxxx before the game
+// starts, and loading main.image failed. Hold every fixed range with an inaccessible placeholder as soon as libmain.so
+// loads; VirtualAlloc then maps over its own placeholder.
+static const struct { uint64_t base, size; } guest_fixed_ranges[] = {
+    // Exactly the regions the loader maps (generated/layout.h and host.c), so nothing else changes.
+    {UINT64_C(0x7000000000), UINT64_C(0x3cce000)},   // main.image
+    {UINT64_C(0x7003e00000), UINT64_C(0x944000)},    // subsdk0.image
+    {UINT64_C(0x7004800000), UINT64_C(0x715000)},    // subsdk1.image
+    {UINT64_C(0x7005000000), UINT64_C(0xcfb000)},    // sdk.image
+    {UINT64_C(0x3000000000), UINT64_C(1) << 30},     // guest stack
+    {UINT64_C(0x3100000000), UINT64_C(0x1000)},      // guest TLS
+    {UINT64_C(0x1000000000), UINT64_C(4) << 30},     // guest heap (catherine_heap_watch.h)
+};
+static int guest_placeholder_held[sizeof guest_fixed_ranges / sizeof guest_fixed_ranges[0]];
+
+__attribute__((constructor)) static void hold_guest_fixed_ranges(void) {
+    for (size_t i = 0; i < sizeof guest_fixed_ranges / sizeof guest_fixed_ranges[0]; ++i) {
+        void *want = (void *)(uintptr_t)guest_fixed_ranges[i].base;
+        void *got = mmap(want, guest_fixed_ranges[i].size, PROT_NONE,
+                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+        if (got == want) guest_placeholder_held[i] = 1;
+        else {
+            if (got != MAP_FAILED) munmap(got, guest_fixed_ranges[i].size);
+            fprintf(stderr, "Guest range %#llx (+%#llx) is already in use at startup\n",
+                    (unsigned long long)guest_fixed_ranges[i].base, (unsigned long long)guest_fixed_ranges[i].size);
+        }
+    }
+}
+
+// Whether [address, address+size) lies in one of the placeholders above (MAP_FIXED may replace it).
+static int guest_placeholder_covers(const void *address, size_t size) {
+    const uint64_t start = (uintptr_t)address, end = start + size;
+    for (size_t i = 0; i < sizeof guest_fixed_ranges / sizeof guest_fixed_ranges[0]; ++i)
+        if (guest_placeholder_held[i] && start >= guest_fixed_ranges[i].base &&
+            end <= guest_fixed_ranges[i].base + guest_fixed_ranges[i].size) return 1;
+    return 0;
+}
+
+// For a failed fixed load: which mappings sit in the range (catherine-log.txt).
+static void log_mappings_in(uint64_t base, uint64_t size) {
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return;
+    char line[512];
+    while (fgets(line, sizeof line, maps)) {
+        unsigned long long first = 0, last = 0;
+        if (sscanf(line, "%llx-%llx", &first, &last) == 2 && first < base + size && last > base)
+            fprintf(stderr, "  in use: %s", line);
+    }
+    fclose(maps);
+}
+#else
+static int guest_placeholder_covers(const void *address, size_t size) { (void)address; (void)size; return 0; }
+static void log_mappings_in(uint64_t base, uint64_t size) { (void)base; (void)size; }
+#endif
+
 void *VirtualAlloc(void *address, size_t size, DWORD flags, DWORD protection) {
     if (flags & MEM_RESERVE) {
         int map_flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
-        if (address) map_flags |= MAP_FIXED_NOREPLACE;
+        if (address) map_flags |= guest_placeholder_covers(address, size) ? MAP_FIXED : MAP_FIXED_NOREPLACE;
         pthread_rwlock_wrlock(&guest_mapping_lock);
         void *result = mmap(address, size, native_protection(protection), map_flags, -1, 0);
         if (result != MAP_FAILED && address && result != address) {
