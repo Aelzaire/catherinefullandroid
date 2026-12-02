@@ -1,5 +1,5 @@
 diff --git a/src/audio/aaudio/SDL_aaudio.c b/src/audio/aaudio/SDL_aaudio.c
-index 38d9616..4672213 100644
+index 38d9616..e67796d 100644
 --- a/src/audio/aaudio/SDL_aaudio.c
 +++ b/src/audio/aaudio/SDL_aaudio.c
 @@ -19,6 +19,7 @@
@@ -10,41 +10,34 @@ index 38d9616..4672213 100644
  
  #ifdef SDL_AUDIO_DRIVER_AAUDIO
  
-@@ -70,6 +71,70 @@ void aaudio_errorCallback(AAudioStream *stream, void *userData, aaudio_result_t
+@@ -70,6 +71,63 @@ void aaudio_errorCallback(AAudioStream *stream, void *userData, aaudio_result_t
  
  #define LIB_AAUDIO_SO "libaaudio.so"
  
 +
-+/* catherine-port: size the stream's buffer for this device. It holds two SDL periods, so a blocking write of one
-+   period never overflows it, and at least two of the device's bursts: devices pull audio in bursts from 2 ms to
-+   over 40 ms, and a buffer smaller than two bursts runs dry between pulls (crackle on devices with large bursts).
-+   aaudio_TuneBuffer then grows it by a burst whenever the device still underruns, as Android's AAudio guide does. */
++/* catherine-port: size the stream's buffer to hold two SDL periods, so a blocking write of one period never
++   overflows it (v0.2, tuned on the AYN Thor: a larger buffer lets the device drain the game's queue in gulps, and the
++   game's mixer then sends silent buffers). Only a device whose burst is larger than that gets a buffer of two of its
++   bursts, and only such a device grows it on underruns (aaudio_TuneBuffer). */
 +static int32_t aaudio_tune_limit;
 +static void aaudio_SizeBuffer(AAudioStream *stream, int samples)
 +{
 +    const int32_t capacity = ctx.AAudioStream_getBufferCapacityInFrames(stream);
-+    int32_t burst = ctx.AAudioStream_getFramesPerBurst(stream);
++    const int32_t burst = ctx.AAudioStream_getFramesPerBurst(stream);
 +    int32_t want = samples * 2;
-+    if (burst <= 0) {
-+        burst = samples;
-+    }
-+    if (want < burst * 2) {
++    aaudio_tune_limit = 0;
++    if (burst > want) {
 +        want = burst * 2;
++        aaudio_tune_limit = burst * 4;
++        if (capacity > 0 && aaudio_tune_limit > capacity) {
++            aaudio_tune_limit = capacity;
++        }
 +    }
-+    want = (want + burst - 1) / burst * burst;
 +    if (capacity > 0 && want > capacity) {
 +        want = capacity;
 +    }
-+    /* Grow up to ~200 ms (or the capacity) at most. */
-+    aaudio_tune_limit = ctx.AAudioStream_getSampleRate(stream) / 5;
-+    if (aaudio_tune_limit < want) {
-+        aaudio_tune_limit = want;
-+    }
-+    if (capacity > 0 && aaudio_tune_limit > capacity) {
-+        aaudio_tune_limit = capacity;
-+    }
 +    ctx.AAudioStream_setBufferSizeInFrames(stream, want);
-+    fprintf(stderr, "AAudio: buffer %d frames (capacity %d, burst %d, rate %d, tune limit %d)\n",
++    fprintf(stderr, "AAudio: buffer %d frames (capacity %d, burst %d, rate %d, grows to %d)\n",
 +            (int)ctx.AAudioStream_getBufferSizeInFrames(stream), (int)capacity, (int)burst,
 +            (int)ctx.AAudioStream_getSampleRate(stream), (int)aaudio_tune_limit);
 +}
@@ -81,15 +74,15 @@ index 38d9616..4672213 100644
  static int aaudio_OpenDevice(_THIS, const char *devname)
  {
      struct SDL_PrivateAudioData *private;
-@@ -121,6 +186,7 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
+@@ -121,6 +179,7 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
           this->spec.freq, SDL_AUDIO_BITSIZE(this->spec.format),
           this->spec.channels, (this->spec.format & 0x1000) ? "BE" : "LE", this->spec.samples);
  
-+    ctx.AAudioStreamBuilder_setBufferCapacityInFrames(ctx.builder, this->spec.samples * 16);
++    ctx.AAudioStreamBuilder_setBufferCapacityInFrames(ctx.builder, this->spec.samples * 4);
      res = ctx.AAudioStreamBuilder_openStream(ctx.builder, &private->stream);
      if (res != AAUDIO_OK) {
          LOGI("SDL Failed AAudioStreamBuilder_openStream %d", res);
-@@ -155,6 +221,9 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
+@@ -155,6 +214,9 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
      }
  
      private->frame_size = this->spec.channels * (SDL_AUDIO_BITSIZE(this->spec.format) / 8);
@@ -99,15 +92,15 @@ index 38d9616..4672213 100644
  
      res = ctx.AAudioStream_requestStart(private->stream);
      if (res != AAUDIO_OK) {
-@@ -243,6 +312,7 @@ static int RebuildAAudioStream(SDL_AudioDevice *device)
+@@ -243,6 +305,7 @@ static int RebuildAAudioStream(SDL_AudioDevice *device)
           device->spec.freq, SDL_AUDIO_BITSIZE(device->spec.format),
           device->spec.channels, (device->spec.format & 0x1000) ? "BE" : "LE", device->spec.samples);
  
-+    ctx.AAudioStreamBuilder_setBufferCapacityInFrames(ctx.builder, device->spec.samples * 16);
++    ctx.AAudioStreamBuilder_setBufferCapacityInFrames(ctx.builder, device->spec.samples * 4);
      res = ctx.AAudioStreamBuilder_openStream(ctx.builder, &hidden->stream);
      if (res != AAUDIO_OK) {
          LOGI("SDL Failed AAudioStreamBuilder_openStream %d", res);
-@@ -269,6 +339,9 @@ static int RebuildAAudioStream(SDL_AudioDevice *device)
+@@ -269,6 +332,9 @@ static int RebuildAAudioStream(SDL_AudioDevice *device)
          }
      }
  
@@ -117,7 +110,7 @@ index 38d9616..4672213 100644
      res = ctx.AAudioStream_requestStart(hidden->stream);
      if (res != AAUDIO_OK) {
          LOGI("SDL Failed AAudioStream_requestStart %d iscapture:%d", res, iscapture);
-@@ -298,30 +371,27 @@ static int RecoverAAudioDevice(SDL_AudioDevice *device)
+@@ -298,30 +364,27 @@ static int RecoverAAudioDevice(SDL_AudioDevice *device)
  
  static void aaudio_PlayDevice(_THIS)
  {
