@@ -712,9 +712,13 @@ static const CatherineGameChoice pc_game_difficulty[] = {
 static const CatherineGameChoice pc_game_type[] = {{415,145,"Classic",0},{662,130,"Remix",1}};
 static const CatherineGameChoice pc_game_prompts[] = {
     {740,90,"Auto",0},{880,100,"Xbox",1},{1020,110,"Switch",2},{1160,75,"PS4",3},{1300,75,"PS5",4}
+#if defined(__ANDROID__)
+    ,{1440,105,"Touch",5}  // on-screen controls even with a controller connected
+#endif
 };
+#define PC_PROMPT_CHOICES (sizeof pc_game_prompts / sizeof pc_game_prompts[0])
 static inline const CatherineGameChoice *pc_game_choices(unsigned row,unsigned *count) {
-    *count=row==0?4:row==1?2:5;
+    *count=row==0?4:row==1?2:(unsigned)PC_PROMPT_CHOICES;
     return row==0?pc_game_difficulty:row==1?pc_game_type:pc_game_prompts;
 }
 static inline unsigned pc_game_choice_state(uint64_t menu,unsigned row) {
@@ -814,8 +818,8 @@ static inline enum CatherineConfigPointerInput pc_config_pointer_input(Cpu *c, u
             if (clicked) {
                 if (tab == CATHERINE_CONFIG_CONTROL) pc_bindings_open(c);
                 else if (tab == CATHERINE_CONFIG_GAME) {
-                    unsigned option=x>=740?(x-740)/140:5;
-                    catherine_config_setting(PC_BUTTON_PROMPTS,option<5?(int)option+100:1);
+                    unsigned option=x>=740?(x-740)/140:PC_PROMPT_CHOICES;
+                    catherine_config_setting(PC_BUTTON_PROMPTS,option<PC_PROMPT_CHOICES?(int)option+100:1);
                 }
                 else if (tab == CATHERINE_CONFIG_DISPLAY)
                     catherine_config_pc.notice = catherine_config_setting(pc_display_field(row), 1) ? 0 : "This display setting could not be applied.";
@@ -1585,13 +1589,13 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
         if(catherine_config_pc.menu!=menu||!catherine_config_pc_page_visible(menu)||!catherine_config_pc_added_rows(menu,tab))return;
         const float offset=catherine_config_pc_float(menu+0xe0)*1.5f;
         const unsigned alpha=(unsigned)(catherine_config_page_alpha(menu)*catherine_config_pc_float(menu+0x9c));
-        const float y=pc_list_top(menu)+offset;static const char*const labels[]={"Auto","Xbox","Switch","PS4","PS5"};
+        const float y=pc_list_top(menu)+offset;static const char*const labels[]={"Auto","Xbox","Switch","PS4","PS5","Touch"};
         pc_draw_text(c,20,"Button Prompts",322.f,y,0xffffff00u|alpha);
         const unsigned chosen=catherine_config_setting(PC_BUTTON_PROMPTS,0);
         const int hover=pc_game_choice_hover(menu,2);
-        for(unsigned i=0;i<5;++i){
-            pc_draw_text(c,21+i,labels[i],740.f+140.f*i,y,(i==chosen||(int)i==hover?0xff369800u:0xffffff00u)|alpha);
-            if(i<4)pc_draw_text(c,26+i,"/",840.f+140.f*i,y,0xffffff00u|alpha);
+        for(unsigned i=0;i<PC_PROMPT_CHOICES;++i){
+            pc_draw_text(c,i<5?21+i:46,labels[i],740.f+140.f*i,y,(i==chosen||(int)i==hover?0xff369800u:0xffffff00u)|alpha);
+            if(i+1<PC_PROMPT_CHOICES)pc_draw_text(c,i<4?26+i:47,"/",840.f+140.f*i,y,0xffffff00u|alpha);
         }
         // Preserve native row labels and brushes, and draw each option word
         // independently so hovering one never recolours its neighbours.
@@ -1605,7 +1609,11 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
                     ((int)i==hovered?0xff369800u:0xffffff00u)|opacity);
             }
         }
+        #if defined(__ANDROID__)
+        if(catherine_config_pc_selected(menu))pc_draw_text(c,16,"Touch keeps on-screen controls up. No controller: always shown.",247.f,915.f+offset,0xffffff00u|alpha);
+#else
         if(catherine_config_pc_selected(menu))pc_draw_text(c,16,"Gamepad icons only. Auto follows the active controller.",247.f,915.f+offset,0xffffff00u|alpha);
+#endif
         return;
     }
     if (tab == CATHERINE_CONFIG_CONTROL) { pc_control_draw(c, menu); return; }

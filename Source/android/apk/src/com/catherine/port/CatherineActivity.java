@@ -2,6 +2,7 @@ package com.catherine.port;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -39,6 +40,11 @@ public class CatherineActivity extends SDLActivity {
     // locked before the process ends.
     static native void nativeMenuOpen(boolean open);
     static native void nativeFreezeSaves();
+    // On-screen controls (TouchControls): shown or not, the pad they hold, and the Button Prompts setting (5: Touch).
+    static native void nativeTouchShown(boolean shown);
+    static native void nativeTouchPad(long buttons, int lx, int ly, int rx, int ry);
+    static native int nativePromptStyle();
+    static final int PROMPTS_TOUCH = 5;
 
     final Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout menu;
@@ -57,11 +63,92 @@ public class CatherineActivity extends SDLActivity {
         } catch (Exception ignored) {
         }
         super.onCreate(saved);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         nativeReady = !SDLActivity.mBrokenLibraries;
         Window w = getWindow();
         if (Build.VERSION.SDK_INT >= 28)
             w.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         immersive();
+        if (nativeReady) {
+            touch = new TouchControls(this);
+            touch.listener = (buttons, lx, ly, rx, ry) -> nativeTouchPad(buttons, lx, ly, rx, ry);
+            touch.setVisibility(View.GONE);
+            addContentView(touch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            handler.post(touchPoll);
+        }
+    }
+
+    // ---- on-screen controls ----
+
+    TouchControls touch;
+    final Runnable touchPoll = this::updateTouch;
+    boolean touchGesture;  // the current gesture started on a control: the game does not see it
+
+    // Shown when the Button Prompts setting is Touch, or when no controller is connected; hidden under the menu.
+    // Checked twice a second, which also follows controllers coming and going.
+    void updateTouch() {
+        if (touch == null || isFinishing()) return;
+        boolean show = !menuOpen() && (nativePromptStyle() == PROMPTS_TOUCH || !controllerConnected());
+        boolean shown = touch.getVisibility() == View.VISIBLE;
+        if (show != shown) {
+            if (!show) touch.releaseAll();
+            touch.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) touch.bringToFront();
+            nativeTouchShown(show);
+        }
+        handler.postDelayed(touchPoll, 500);
+    }
+
+    static boolean controllerConnected() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual()) continue;
+            int sources = device.getSources();
+            if ((sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    || (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return true;
+        }
+        return false;
+    }
+
+    // Fingers on a control go to it. A gesture that starts away from the controls reaches the game untouched (taps in
+    // menus); fingers that join it on a control still press that control.
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (touch == null || touch.getVisibility() != View.VISIBLE || menuOpen()) return super.dispatchTouchEvent(event);
+        int action = event.getActionMasked(), index = event.getActionIndex(), id = event.getPointerId(index);
+        switch (action) {
+        case MotionEvent.ACTION_DOWN:
+            touchGesture = touch.down(id, event.getX(index), event.getY(index));
+            break;
+        case MotionEvent.ACTION_POINTER_DOWN:
+            touch.down(id, event.getX(index), event.getY(index));
+            break;
+        case MotionEvent.ACTION_MOVE:
+            touch.moved(event);
+            break;
+        case MotionEvent.ACTION_POINTER_UP:
+            touch.up(id);
+            break;
+        case MotionEvent.ACTION_UP:
+            touch.up(id);
+            break;
+        case MotionEvent.ACTION_CANCEL:
+            touch.releaseAll();
+            break;
+        }
+        if (touchGesture) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchGesture = false;
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    // SDL asks for an orientation when the game opens its window: a resizable window got FULL_USER (follows the
+    // phone's rotation setting) and a window taller than wide got portrait, which overrode the manifest on phones
+    // whose natural orientation is portrait. The game only draws in landscape, so keep it there.
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     @Override
@@ -134,6 +221,7 @@ public class CatherineActivity extends SDLActivity {
     protected void onPause() {
         super.onPause();
         if (vibrator != null) vibrator.cancel();
+        if (touch != null) touch.releaseAll();
     }
 
     // ---- menu ----
@@ -302,6 +390,11 @@ public class CatherineActivity extends SDLActivity {
         select(0);
         scroll.scrollTo(0, 0);
         if (vibrator != null) vibrator.cancel();
+        if (touch != null && touch.getVisibility() == View.VISIBLE) {
+            touch.releaseAll();
+            touch.setVisibility(View.GONE);
+            nativeTouchShown(false);
+        }
         if (nativeReady) nativeMenuOpen(true);
     }
 
@@ -311,6 +404,8 @@ public class CatherineActivity extends SDLActivity {
         if (nativeReady) nativeMenuOpen(false);
         if (SDLActivity.mSurface != null) SDLActivity.mSurface.requestFocus();
         immersive();
+        handler.removeCallbacks(touchPoll);
+        updateTouch();
     }
 
     // Ends the game: saves are flushed and locked first (a save being written finishes), then the process exits.

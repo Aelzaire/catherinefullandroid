@@ -317,7 +317,7 @@ HostSettings load_settings(const Ini& ini) {
     if (valid_resolution(height)) settings.window_height = height;
     if (valid_anti_aliasing(aa)) settings.anti_aliasing = aa;
     if (valid_movie_interpolation(movie)) settings.movie_interpolation = movie;
-    if (prompts >= 0 && prompts <= 4) settings.button_prompts = prompts;
+    if (prompts >= 0 && prompts <= kButtonPromptMax) settings.button_prompts = prompts;
     settings.fullscreen = boolean(value("Fullscreen"), false);
     settings.vsync = boolean(value("VSync"), false);
     settings.triple_buffering = boolean(value("TripleBuffering"), false);
@@ -576,7 +576,7 @@ HostSettings host_settings() {
 bool store_host_settings(const HostSettings& value, bool explicit_fps) {
     if (!valid_fps(value.fps) || !valid_resolution(value.window_height) ||
         !valid_anti_aliasing(value.anti_aliasing) || !valid_movie_interpolation(value.movie_interpolation) ||
-        !valid_input_settings(value)||value.button_prompts<0||value.button_prompts>4||value.internal_upscaling<0||value.internal_upscaling>4) return false;
+        !valid_input_settings(value)||value.button_prompts<0||value.button_prompts>kButtonPromptMax||value.internal_upscaling<0||value.internal_upscaling>4) return false;
     auto& state = runtime();
     std::lock_guard lock(state.mutex);
     // Config choices take effect for preview, but only Save Settings writes them.

@@ -23,6 +23,11 @@ struct HostDisplay {
 
 inline constexpr int kAutoFps = -1;
 inline constexpr int kUnlimitedFps = 0;
+#if defined(__ANDROID__)
+inline constexpr int kButtonPromptMax = 5;  // Android adds Touch (5)
+#else
+inline constexpr int kButtonPromptMax = 4;
+#endif
 inline constexpr uint64_t kIdentityBindings = 0xfedcba9876543210ull;
 #if defined(__ANDROID__)
 // Android reads Switch-style handhelds by label (A on the east), so the Switch's own layout is the default.
@@ -52,7 +57,9 @@ struct HostSettings : InputProfile {
     // "auto"/"keyboard"/backend identity; P2 uses "none" instead of "auto".
     std::array<std::string,2> input_devices{"auto","none"};
 #if defined(__ANDROID__)
-    int button_prompts = 2; // Auto / Xbox / Switch / PS4 / PS5; gamepads only. Android: Switch.
+    // Auto / Xbox / Switch / PS4 / PS5 / Touch. Android: Switch. Touch keeps the on-screen controls up even with a
+    // controller connected (CatherineActivity shows them whenever no controller is).
+    int button_prompts = 2;
 #else
     int button_prompts = 0; // Auto / Xbox / Switch / PS4 / PS5; gamepads only.
 #endif

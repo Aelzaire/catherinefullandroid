@@ -57,6 +57,10 @@ std::atomic<bool> minimized{false};
 #if defined(__ANDROID__)
 std::atomic<bool> android_backgrounded{false};  // set from SDL's Java thread as the app pauses (event watch)
 std::atomic<bool> android_menu{false};          // the in-game menu (CatherineActivity) is open: hold the game
+// On-screen touch controls (CatherineActivity/TouchControls.java): whether they are up, and the pad they hold.
+std::atomic<bool> touch_controls_shown{false};
+std::atomic<uint64_t> touch_buttons{0};
+std::atomic<uint64_t> touch_sticks{0};  // lx, ly, rx, ry as int16 each
 float android_refresh=120;
 // The refresh request belongs to one ANativeWindow, so a new window after a resume asks again.
 void request_android_refresh(ANativeWindow* native) {
@@ -392,6 +396,21 @@ void update_input() {
         for (unsigned i=0;i<2;++i) if (controller_identity[i].id==owners[0])
             input_layout.store(unsigned(controller_identity[i].layout));
     }
+#if defined(__ANDROID__)
+    // On-screen controls play as player 1 on top of whatever player 1 has, unremapped (the buttons show their action).
+    if (touch_controls_shown.load(std::memory_order_acquire)) {
+        const uint64_t touch=touch_buttons.load(std::memory_order_acquire),sticks=touch_sticks.load(std::memory_order_acquire);
+        PadState& pad=pad_state[0];
+        pad.buttons|=touch;
+        const auto merge=[](int32_t& axis,uint64_t sticks,unsigned shift) {
+            const int32_t value=int16_t(uint16_t(sticks>>shift));
+            if (std::abs(value)>std::abs(axis)) axis=value;
+        };
+        merge(pad.lx,sticks,0);merge(pad.ly,sticks,16);merge(pad.rx,sticks,32);merge(pad.ry,sticks,48);
+        pad_connected[0]=true;
+        if (touch || sticks) input_layout.store(unsigned(InputLayout::Switch));
+    }
+#endif
     unsigned overlay=0;
     const uint64_t buttons=menu_pad.buttons;
     for (auto [mask,action]:std::array<std::pair<uint64_t,unsigned>,6>{
@@ -710,6 +729,10 @@ float default_render_scale() {return 1.f;}
 int anti_aliasing() {return catherine::requested_anti_aliasing();}
 InputLayout active_input_layout() noexcept {return InputLayout(input_layout.load(std::memory_order_relaxed));}
 InputLayout prompt_input_layout() noexcept {
+#if defined(__ANDROID__)
+    // On-screen controls are drawn with Switch letters, so their prompts are Switch art whatever the setting.
+    if (touch_controls_shown.load(std::memory_order_acquire)) return InputLayout::Switch;
+#endif
     return InputLayout(catherine::resolve_button_prompt_layout(unsigned(active_input_layout()),catherine::button_prompt_style()));
 }
 unsigned keyboard_binding(unsigned i) noexcept {
@@ -1018,6 +1041,21 @@ extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nati
 extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeFreezeSaves(JNIEnv*,jclass) {
     catherine_linux_freeze_saves();
 }
+// On-screen controls (TouchControls.java): shown or not, and the buttons (NpadButton bits) and sticks they hold.
+extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeTouchShown(JNIEnv*,jclass,jboolean shown) {
+    touch_controls_shown.store(shown!=JNI_FALSE,std::memory_order_release);
+    if (!shown) {touch_buttons.store(0,std::memory_order_release);touch_sticks.store(0,std::memory_order_release);}
+}
+extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeTouchPad(JNIEnv*,jclass,jlong buttons,
+        jint lx,jint ly,jint rx,jint ry) {
+    const auto pack=[](jint v){return uint64_t(uint16_t(int16_t(std::clamp<jint>(v,-32767,32767))));};
+    touch_sticks.store(pack(lx)|pack(ly)<<16|pack(rx)<<32|pack(ry)<<48,std::memory_order_release);
+    touch_buttons.store(uint64_t(buttons),std::memory_order_release);
+}
+// The Button Prompts setting: 5 is Touch.
+extern "C" JNIEXPORT jint JNICALL Java_com_catherine_port_CatherineActivity_nativePromptStyle(JNIEnv*,jclass) {
+    return catherine::button_prompt_style();
+}
 #endif
 
 // Switch rumble from the game (ipc-dev.c, SendVibrationValue/s): low/high-band amplitudes per player and side,
@@ -1200,12 +1238,13 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
         return store_host_settings(config,true);
     }
     if (field==PC_AA || field==PC_MOVIES || field==PC_BUTTON_PROMPTS) {
-        constexpr int aa[]{0,1,2,4,8},movies[]{0,60,120,240,-1},prompts[]{0,1,2,3,4};
+        constexpr int aa[]{0,1,2,4,8},movies[]{0,60,120,240,-1},prompts[]{0,1,2,3,4,5};
         const int* values=field==PC_AA?aa:field==PC_MOVIES?movies:prompts;
         auto& setting=field==PC_AA?config.anti_aliasing:field==PC_MOVIES?config.movie_interpolation:config.button_prompts;
-        int index=std::find(values,values+5,setting)-values;
-        if (!change) return index%5;
-        index=change>=100?std::clamp(change-100,0,4):(index+(change<0?4:1))%5;
+        const int n=field==PC_BUTTON_PROMPTS?catherine::kButtonPromptMax+1:5;  // Android: Touch is the sixth
+        int index=std::find(values,values+n,setting)-values;
+        if (!change) return index%n;
+        index=change>=100?std::clamp(change-100,0,n-1):(index+(change<0?n-1:1))%n;
         setting=values[index];
         return store_host_settings(config);
     }
