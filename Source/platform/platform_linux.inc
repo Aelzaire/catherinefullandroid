@@ -61,6 +61,9 @@ std::atomic<bool> android_menu{false};          // the in-game menu (CatherineAc
 std::atomic<bool> touch_controls_shown{false};
 std::atomic<uint64_t> touch_buttons{0};
 std::atomic<uint64_t> touch_sticks{0};  // lx, ly, rx, ry as int16 each
+// The game reads input (its settings are loaded): before this, Java must not touch the settings (their first use
+// loads them, queries the display through SDL and can write the settings file).
+std::atomic<bool> input_started{false};
 float android_refresh=120;
 // The refresh request belongs to one ANativeWindow, so a new window after a resume asks again.
 void request_android_refresh(ANativeWindow* native) {
@@ -324,6 +327,9 @@ constexpr std::pair<SDL_GameControllerButton,uint64_t> controller_labels[] = {
 
 void update_input() {
     const auto config=catherine::host_settings();
+#if defined(__ANDROID__)
+    input_started.store(true,std::memory_order_release);
+#endif
     unsigned pressed_key=0;
     for (unsigned key=1;key<=catherine::kWheelDown;++key)
         if (key_held(key)) pressed_key=key;
@@ -1054,7 +1060,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nati
 }
 // The Button Prompts setting: 5 is Touch.
 extern "C" JNIEXPORT jint JNICALL Java_com_catherine_port_CatherineActivity_nativePromptStyle(JNIEnv*,jclass) {
-    return catherine::button_prompt_style();
+    return input_started.load(std::memory_order_acquire)?catherine::button_prompt_style():-1;  // -1: not known yet
 }
 #endif
 
