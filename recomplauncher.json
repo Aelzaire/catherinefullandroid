@@ -7,28 +7,13 @@
     {
       "id": "game",
       "label": "Catherine Full Body base game NSP or XCI (Western, Japanese, or Chinese/Korean)",
+      "role": "game",
       "formats": [
         {
           "type": "file",
           "extensions": [
             "nsp",
             "xci"
-          ],
-          "requires": [
-            "keys"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "keys",
-      "role": "key",
-      "label": "Your decryption key file (put title.keys beside it if needed)",
-      "formats": [
-        {
-          "type": "file",
-          "extensions": [
-            "keys"
           ]
         }
       ]
@@ -37,18 +22,21 @@
       "id": "update",
       "role": "update",
       "optional": true,
-      "label": "Optional Western 1.01 update NSP; leave empty for the base game",
+      "label": "US version only - optional 1.01 update NSP (ignored for other regions)",
       "formats": [
         {
           "type": "file",
           "extensions": [
             "nsp"
-          ],
-          "requires": [
-            "keys"
           ]
         }
       ]
+    },
+    {
+      "id": "keys",
+      "label": "Your console's game keys (.keys)",
+      "role": "key",
+      "shared": "switch.prod-keys"
     }
   ],
   "start": {

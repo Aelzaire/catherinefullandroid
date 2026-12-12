@@ -9,6 +9,18 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+# Beta 70 rejects format-only key inputs and formats on shared keys.
+profile = json.loads((ROOT / 'recomplauncher.json').read_text(encoding='utf-8'))
+inputs = {item['id']: item for item in profile['inputs']}
+assert inputs['keys']['role'] == 'key' and inputs['keys']['shared'] == 'switch.prod-keys'
+assert 'formats' not in inputs['keys']
+assert inputs['update']['optional'] is True
+# Show the key picker before the base game is selected.
+assert inputs['game']['role'] == 'game'
+assert not inputs['keys'].get('optional', False)
+assert not any('keys' in fmt.get('requires', []) for item in inputs.values() for fmt in item.get('formats', []))
+assert '--keys={input:keys}' in profile['prepare']['args']
+
 unit = next(u for u in json.loads((ROOT / 'Source/build-manifest.json').read_text())['units'] if u['id'] == 2)
 out = ROOT / 'Build/launcher-startup-test'
 out.mkdir(exist_ok=True)
