@@ -1,4 +1,4 @@
-# Catherine: Full Body PC Port
+<img width="2564" height="1500" alt="image" src="https://github.com/user-attachments/assets/5145267c-8778-4666-b71c-32d2da2ab430" /># Catherine: Full Body PC Port
 
 The main branch contains the **2.0 source**, with native gameplay movement, animation and cameras, expanded installation options, and bundled Russian language support.
 
@@ -151,7 +151,8 @@ layout and verification commands.
 
 ## Planned Updates in Order of Importance
 
-- Implement multiplayer and restore the voting system 
+- Restore the voting system (Done, will be in the next version)
+- Implement multiplayer (In progress)
 - More configuration options like FSR and DLSS.
 - A custom level editor.
 
