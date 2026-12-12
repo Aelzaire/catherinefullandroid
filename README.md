@@ -14,7 +14,7 @@ Based on the Switch version of the game.
 - Updated Menus, Xbox controllers and more now have updated tutorials.
 - Real game configuration options that are inside of the game like a real PC game. Includes things like MSAA anti-aliasing and FMV smoothing.
 - Separate Rebind-able keys for both Player 1 and Player 2.
-- Local co-op. Online play had to be removed. Babel Pair and Colosseum automatically use local co-op and stay greyed out until two distinct input devices are connected and assigned.
+- Local co-op. Online play is planned. For now: Babel Pair and Colosseum automatically use local co-op and stay greyed out until two distinct input devices are connected and assigned.
 
 ## Screenshots
 
