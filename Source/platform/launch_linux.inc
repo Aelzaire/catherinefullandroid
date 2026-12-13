@@ -166,7 +166,6 @@ int main(int argc, char **argv) {
     if (length <= 0 || length == sizeof(executable) - 1) return 2;
     executable[length] = 0;
     *strrchr(executable, '/') = 0;
-    if (setenv("CATHERINE_GAME_DIRECTORY", executable, 1)) return 2;
     int japanese_profile=0,asian_profile=0,russian_profile=0,profile_selected=0;
     for(int i=1;i<argc;++i)if(!strcmp(argv[i],"--profile")){
         if(profile_selected||++i>=argc||(strcmp(argv[i],"western")&&strcmp(argv[i],"japanese")&&strcmp(argv[i],"asian")&&strcmp(argv[i],"russian")))return asset_setup_error("Use --profile western, --profile japanese --profile asian or --profile russian.");

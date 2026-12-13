@@ -15,7 +15,7 @@ Automated setup accepts files, rather than extracted folders:
 
 The optional **Download Russian translation (133 MB)** checkbox in Easy Setup
 adds `--download-russian` to `--prepare`. Catherine downloads and verifies the
-pack from GitHub beside the executable, even when the data directory is redirected.
+pack from GitHub in the launcher data directory, alongside assets.pak.
 Existing packs are retained. Manual installation beside the executable still works.
 
 Both launchers invoke the same game executable with these paths:

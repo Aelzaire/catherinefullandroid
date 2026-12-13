@@ -112,7 +112,7 @@ sealed class DesktopSetup
                     if(command=="install"&&container?.Ready==true)
                     {
                         View(8,"Installing game files…");
-                        if(downloadRussian)RussianDownload.Install(Report,cancellation.Token);
+                        if(downloadRussian)RussianDownload.Install(root,Report,cancellation.Token);
                         new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,container.Profile).RunContainer(container);
                         return 0;
                     }
@@ -132,7 +132,7 @@ sealed class DesktopSetup
                         selected=int.Parse(command[6..]);if(selected<0||selected>=search.Candidates.Count)continue;
                         var choice=search.Candidates[selected];
                         View(8,"Installing game files…");
-                        if(downloadRussian)RussianDownload.Install(Report,cancellation.Token);
+                        if(downloadRussian)RussianDownload.Install(root,Report,cancellation.Token);
                         new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,AssetManifest.Load(Path.Combine(root,AssetProfiles.Manifest(choice.Locale)))).RunExtracted(choice.Folder);return 0;
                     }
                 }

@@ -115,7 +115,7 @@ static class EntryPoint
                 dialogs.Notice(text);
             }
 
-            if(downloadRussian && launcher && !scanOnly) RussianDownload.Install(p=>LauncherProgress.Report(p with { Fraction=.05*p.Fraction }),cancellation.Token);
+            if(downloadRussian && launcher && !scanOnly) RussianDownload.Install(root,p=>LauncherProgress.Report(p with { Fraction=.05*p.Fraction }),cancellation.Token);
             if(File.Exists(pack)&&!scanOnly)
                 new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,detected).EnsureShaders();
             else if(containerGame!=null)

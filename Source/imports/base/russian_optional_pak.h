@@ -76,7 +76,9 @@ void initialize(){
     auto& r=reader();std::call_once(r.once,[&]{
         initializing=true;
         try{
-            auto path=catherine_executable_root()/"Russian.pak";
+            auto path=catherine_data_root()/"Russian.pak";
+            // Older releases shipped the pack alongside the executable.
+            if(!std::filesystem::exists(path))path=catherine_executable_root()/"Russian.pak";
             if(!std::filesystem::exists(path)){initializing=false;return;}
             open(r,path);auto bytes=entry(r,"runtime/index.bin");
             if(bytes.size()<8||std::memcmp(bytes.data(),"CATRRU01",8))fail("Russian.pak requires a runtime integration index");

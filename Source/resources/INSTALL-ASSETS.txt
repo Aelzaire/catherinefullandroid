@@ -287,7 +287,7 @@ Unofficial Russian translation
 
 Select Download Russian translation in setup or RecompLauncher Easy Setup to
 download and verify the optional pack from GitHub. For manual installation,
-place Russian.pak beside the executable on Windows or Linux.
+place Russian.pak in recompdata for RecompLauncher or beside the executable for standalone installs.
 Choose Russian under Text Language and save settings. Your original language
 choices remain available. Japanese and Chinese/Korean data require restarting
 when switching to or from Russian. Western language changes apply live.

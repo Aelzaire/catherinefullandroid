@@ -10,11 +10,9 @@ static class RussianDownload
     const long Size = 132983780;
     const string Digest = "E9017047AC303C93A17371EA4E08C857CC54E606A08E90121E303BEFD45BFDA8";
 
-    public static void Install(Action<ProgressState> report, CancellationToken cancel)
+    public static void Install(string root, Action<ProgressState> report, CancellationToken cancel)
     {
-        // The launcher may redirect game data. The language loader always looks beside the game.
-        string root = OperatingSystem.IsWindows() ? Path.GetDirectoryName(Environment.ProcessPath!)!
-            : Environment.GetEnvironmentVariable("CATHERINE_GAME_DIRECTORY") ?? AppContext.BaseDirectory;
+        // Setup already resolves the launcher data directory or standalone game root.
         string target = Path.Combine(root, "Russian.pak");
         if (File.Exists(target)) return;
         string temp = target + "." + Guid.NewGuid().ToString("N") + ".part";

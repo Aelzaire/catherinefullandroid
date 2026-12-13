@@ -79,7 +79,7 @@ static unsafe class NativeExports
     case 10:
      using(var cleanup=new GameUpdater(s.Root,Environment.ProcessPath!,s.Report,token))cleanup.Cleanup();break;
     case 12:
-     RussianDownload.Install(s.Report,token);break;
+     RussianDownload.Install(s.Root,s.Report,token);break;
     case 11:
      if(s.Updater==null)throw new IOException("Check for updates first.");
      s.Updater.SkipVersion();break;
