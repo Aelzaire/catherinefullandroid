@@ -40,7 +40,7 @@
     {
       "id": "update",
       "portInput": "update",
-      "label": "Optional Western 1.01 update NSP",
+      "label": "Optional Western 1.01 or 1.01a update NSP",
       "prompt": "Leave empty to install the base game without an update.",
       "required": false,
       "kind": "file",

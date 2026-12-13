@@ -204,7 +204,7 @@ struct Window {
             g.FillPolygon(&pink, points, 5);
         }
         if (page == 1) {
-            std::wstring labels[] = {L"1. Keys (" + Text(2) + L")", L"2. Base game", L"3. Update 1.01"};
+            std::wstring labels[] = {L"1. Keys (" + Text(2) + L")", L"2. Base game", L"3. Update NSP"};
             for (int i = 0; i < (UpdateAvailable() ? 3 : 2); i++)
                 Label(dc, labels[i], R(36, 205 + i * 83, 172, 36), body);
             if (UpdateAvailable())
@@ -379,7 +379,7 @@ struct Window {
         auto name = L"Select your " + Text(2) + L" file";
         dialog.lpstrTitle = index == 0   ? name.c_str()
                             : index == 1 ? L"Select your Catherine Full Body base game"
-                                         : L"Select Western update 1.01";
+                                         : L"Select Western update 1.0.1 or 1.0.1a";
         return GetOpenFileNameW(&dialog) ? file : L"";
     }
     std::wstring PickFolder() {

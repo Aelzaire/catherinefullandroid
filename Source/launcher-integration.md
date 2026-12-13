@@ -10,7 +10,7 @@ Automated setup accepts files, rather than extracted folders:
 
 - Base game: NSP or XCI, required for a fresh installation.
 - Keys: the user's decryption key file. An optional title.keys is read alongside it.
-- Update: an optional Western 1.01 NSP. Japanese and Chinese/Korean installations
+- Update: an optional Western 1.0.1 or 1.0.1a NSP. Japanese and Chinese/Korean installations
   completely ignore an update path without opening it.
 
 In RecompLauncher, the optional Russian translation appears under Add-ons.

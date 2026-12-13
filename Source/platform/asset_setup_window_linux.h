@@ -128,7 +128,7 @@ static void catherine_draw_setup(SDL_Window *window,cairo_surface_t* logo,Cather
             if(i==2&&!(p->enabled&4))continue;
             int y=215+i*70;int active=p->enabled&(1<<i);
             cairo_set_source_rgb(cr,active?0:.6,active?0:.6,active?0:.6);
-            catherine_setup_text(cr,i==0?"1. Keys":i==1?"2. Base game":"3. Update 1.01",40,y+27,17,CAIRO_FONT_WEIGHT_NORMAL);
+            catherine_setup_text(cr,i==0?"1. Keys":i==1?"2. Base game":"3. Update NSP",40,y+27,17,CAIRO_FONT_WEIGHT_NORMAL);
             cairo_set_source_rgb(cr,1,1,1);cairo_rectangle(cr,205,y,490,42);cairo_fill_preserve(cr);cairo_set_source_rgb(cr,.6,.6,.6);cairo_stroke(cr);
             cairo_save(cr);cairo_rectangle(cr,215,y,470,42);cairo_clip(cr);cairo_set_source_rgb(cr,0,0,0);catherine_setup_text(cr,p->paths[i],215,y+27,15,CAIRO_FONT_WEIGHT_NORMAL);cairo_restore(cr);
             setup_button(cr,"Browse…",710,y,150,active);

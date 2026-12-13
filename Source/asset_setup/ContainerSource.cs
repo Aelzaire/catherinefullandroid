@@ -114,8 +114,8 @@ sealed class ContainerSource : IDisposable, IGameAssetSource
         var wanted = metadata.Where(m => m.Type == (patch ? ContentMetaType.Patch : ContentMetaType.Application)).ToArray();
         if (wanted.Length != 1) throw new IOException(patch ? "Select an NSP containing one game update." : "Select a base game, rather than an update or DLC NSP.");
         var meta = wanted[0];
-        if (patch && (meta.ApplicationTitleId != titleId || meta.TitleVersion.Version != 65536))
-            throw new IOException("Select the Western Catherine Full Body 1.01 update for this base game.");
+        if (patch && (meta.ApplicationTitleId != titleId || meta.TitleVersion.Version is not (65536 or 131072)))
+            throw new IOException("Select the Western Catherine Full Body 1.0.1 or 1.0.1a update for this base game.");
         var program = meta.ContentEntries.SingleOrDefault(e => e.Type == LibHac.Ncm.ContentType.Program)
             ?? throw new IOException("The container does not contain a game program.");
         string name = Convert.ToHexString(program.NcaId) + ".nca";
@@ -149,7 +149,7 @@ sealed class ContainerSource : IDisposable, IGameAssetSource
         using var fs = game.OpenFileSystemWithPatch(content.Program, NcaSectionType.Data, IntegrityCheckLevel.ErrorOnInvalid);
         using var probe = Open(fs, "/data/Base.cpk");
         var expected = Profile!.Files.Single(f => f.Path == "romfs/data/Base.cpk");
-        if (!expected.AcceptsSize(probe.Length)) throw new IOException("The selected update is not the supported Western 1.01 update.");
+        if (!expected.AcceptsSize(probe.Length)) throw new IOException("The selected update is not a supported Western update.");
         byte[] prefix = new byte[64]; probe.ReadExactly(prefix);
         update = content.Program;
     }

@@ -30,7 +30,7 @@ sealed partial class SetupWindow
         containerInputs.ColumnStyles.Add(new(SizeType.Absolute, 150));
         containerInputs.ColumnStyles.Add(new(SizeType.Percent, 100));
         containerInputs.ColumnStyles.Add(new(SizeType.AutoSize));
-        string[] labels = { $"1. Keys ({KeyFileNames.Primary})", "2. Base game", "3. Update 1.01" };
+        string[] labels = { $"1. Keys ({KeyFileNames.Primary})", "2. Base game", "3. Update NSP" };
         for(int i=0;i<3;i++)
         {
             int index=i;
@@ -68,7 +68,7 @@ sealed partial class SetupWindow
         HideInstallWizard(); page=Page.Containers;
         detail.Visible=candidates.Visible=problems.Visible=bar.Visible=log.Visible=false;
         containerInputs.Visible=back.Visible=action.Visible=true; containerInputs.BringToFront();
-        stage.Text=error==null ? "Select your keys and base game. The Western 1.01 update NSP is optional." : "Error: "+error;
+        stage.Text=error==null ? "Select your keys and base game. Western updates 1.0.1 and 1.0.1a are optional." : "Error: "+error;
         stage.ForeColor=error==null ? SystemColors.ControlText : Color.Red;
         stage.TextAlign=error==null ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleCenter;
         containerBrowse[0].Enabled=true;
@@ -82,7 +82,7 @@ sealed partial class SetupWindow
     async Task BrowseContainer(int index)
     {
         using var dialog=new OpenFileDialog {
-            Title=index==0?$"Select your {KeyFileNames.Primary} file":index==1?"Select your Catherine Full Body base game":"Select Western update 1.01",
+            Title=index==0?$"Select your {KeyFileNames.Primary} file":index==1?"Select your Catherine Full Body base game":"Select Western update 1.0.1 or 1.0.1a",
             Filter=index==0?"Key files (*.keys)|*.keys|All files (*.*)|*.*":index==1?"Game containers (*.nsp;*.xci)|*.nsp;*.xci":"Update NSP (*.nsp)|*.nsp",
             CheckFileExists=true
         };

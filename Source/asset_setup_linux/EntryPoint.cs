@@ -225,7 +225,7 @@ sealed class LinuxSetupDialogs
 
     public string? Select(bool update)
     {
-        string title = update ? "Select the extracted 1.0.1 update" : "Select the extracted Switch game files";
+        string title = update ? "Select the extracted 1.0.1 or 1.0.1a update" : "Select the extracted Switch game files";
         while (true)
         {
             if (nativeProgress)

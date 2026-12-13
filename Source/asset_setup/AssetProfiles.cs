@@ -99,7 +99,7 @@ static class AssetProfiles {
   }
   if(translationComplete&&cpkHints.Contains("ru"))return russian;
   var hints=(cpkHints.Count>0?cpkHints:mainHints).Distinct().ToList();
-  if(hints.Count>1)throw new InvalidDataException("Several incomplete regional source sets were found. Supply one complete version, including update 1.0.1 for the Western release.");
+  if(hints.Count>1)throw new InvalidDataException("Several incomplete regional source sets were found. Supply one complete base game. Western updates are optional.");
   return manifests.FirstOrDefault(m=>hints.Contains(m.Locale));
  }
  public static string VerificationPath(string root,string pack){

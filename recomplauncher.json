@@ -22,7 +22,7 @@
       "id": "update",
       "role": "update",
       "optional": true,
-      "label": "US version only - optional 1.01 update NSP (ignored for other regions)",
+      "label": "Optional Western 1.01 or 1.01a update NSP (ignored for other regions)",
       "formats": [
         {
           "type": "file",

@@ -54,7 +54,7 @@ Windows setup accepts a base-game NSP or XCI using keys supplied by you, or an a
 | Region | Game files | 
 |---|---|
 | Western (North America / Europe) | 1.0 base game | 
-| Western (North America / Europe) | 1.0 base game + optional 1.0.1 update | 
+| Western (North America / Europe) | 1.0 base game + optional 1.0.1 or 1.0.1a update |
 | Japanese | 1.0 base game only | 
 | Chinese / Korean | 1.0 base game only | 
 | Russian translation (optional) | The separate `Russian.pak` adds Russian to any supported region. Existing merged Russian asset packages also remain supported. |
@@ -68,9 +68,9 @@ ExtractedGame/
 └── romfs/
 |   └── ...
 ```
-The Western 1.0.1 update is **optional**. With container installation, select its NSP in the optional update field. With extracted files, extract the update together with the base game if you want to use it.
+The Western update (1.0.1 or 1.0.1a) is **optional**. With container installation, select its NSP in the optional update field. With extracted files, extract the update together with the base game if you want to use it.
 
-Do **NOT** attempt to use the 1.01 update for the Japanese or Korean of the game, it is not compatible.
+Neither Western update is compatible with the Japanese or Chinese/Korean release.
 
 For decrypted-folder installation, select `ExtractedGame`. Files such as extraction reports, movie-viewer error logs, and `main.npdm` are not required.
 
@@ -87,7 +87,7 @@ Normal desktop launches check the GitHub repository's latest stable release. If 
 
 ## Installation
 
-1. Launch `Catherine.exe` on Windows and choose **XCI / NSPs** or **Decrypted Files**. For containers, select your decryption key file, then the base game, and optionally the Western 1.01 update NSP. 
+1. Launch `Catherine.exe` on Windows and choose **XCI / NSPs** or **Decrypted Files**. For containers, select your decryption key file, then the base game, and optionally the Western 1.0.1 or 1.0.1a update NSP.
 
 2. Setup builds `assets.pak`, then generates the Vulkan shaders.
 

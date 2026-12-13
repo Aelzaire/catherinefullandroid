@@ -20,7 +20,7 @@ On Windows, setup first asks whether you have XCI/NSPs or Decrypted Files.
 For XCI/NSPs, browse to your decryption key file first. If needed, put your title.keys
 beside it. Setup reads those files locally; keys are never copied into the game,
 the package, or a release. Next select your base-game NSP or XCI. Western copies
-may also use the matching optional 1.01 update NSP; Japanese and Chinese/Korean copies
+may also use the matching optional 1.0.1 or 1.0.1a update NSP; Japanese and Chinese/Korean copies
 leave that input disabled. Click Install once the selected files are ready.
 Setup streams decrypted data directly into assets.pak and applies the optional
 update as it reads. It does not unpack a second copy of the game first.
