@@ -45,6 +45,7 @@ static std::array<bool,1024> dirty{};
 #endif
 bool async_gpu(){return true;}bool pipelined(){return false;}
 uint64_t gpu_serial(){return completed;}uint64_t frame_completed(){return completed;}
+extern "C" uint64_t catherine_heap_watch_base(){return uintptr_t(source_heap);}
 extern "C" int catherine_heap_watch_active(){return 1;}
 extern "C" int catherine_heap_watch_begin(uint64_t address,uint64_t bytes,uint64_t* epoch){
  if(!pin_allowed||address<CATHERINE_HEAP_WATCH_BASE||address-CATHERINE_HEAP_WATCH_BASE>committed_bytes||bytes>committed_bytes-(address-CATHERINE_HEAP_WATCH_BASE))return 0;*epoch=allocation_epoch;return 1;}

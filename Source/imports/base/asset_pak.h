@@ -8,6 +8,7 @@ int catherine_alt_build_mode(void);
 // 1: validated package or extracted folder; 0: default package absent (legacy loose assets); -1: failed.
 // An explicit path or an existing invalid package never falls back to loose assets.
 int asset_pak_initialize(void);
+int asset_pak_russian_present(void);
 int asset_pak_russian_available(void);
 int asset_pak_russian_inner_path(const char* path);
 int asset_pak_russian_asset(uint64_t offset,void** output,size_t* size);

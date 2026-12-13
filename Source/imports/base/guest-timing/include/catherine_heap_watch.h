@@ -10,6 +10,7 @@
 extern "C" {
 #endif
 
+uint64_t catherine_heap_watch_base(void);
 int catherine_heap_watch_active(void);
 int catherine_heap_watch_begin(uint64_t address, uint64_t size, uint64_t* allocation_epoch);
 void catherine_heap_watch_end(void);

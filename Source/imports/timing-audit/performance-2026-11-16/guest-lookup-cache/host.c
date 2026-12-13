@@ -306,6 +306,52 @@ static DWORD WINAPI controller_main(void *arg) {
     }
 }
 static void *heap, *alias;
+
+#ifdef _WIN32
+static char game_info[200], heap_conflict[224], alias_conflict[224];
+extern const char* catherine_app_version(void);
+
+// Save the first conflict for each range. Crash handling must not need to
+// reopen packages or query a mapping which might already have changed.
+static void reservation_failure(uintptr_t address, size_t size, DWORD error, char* summary) {
+    MEMORY_BASIC_INFORMATION info = {0};
+    uintptr_t cursor = address;
+    while (cursor < address + size && VirtualQuery((void*)cursor, &info, sizeof info)) {
+        if (info.State != MEM_FREE) break;
+        cursor = (uintptr_t)info.BaseAddress + info.RegionSize;
+    }
+    const char* kind = info.Type == MEM_IMAGE ? "image" : info.Type == MEM_MAPPED ? "mapped" :
+                       info.Type == MEM_PRIVATE ? "private" : "unknown";
+    char message[224];
+    snprintf(message,sizeof message,"request=%p error=%lu conflict=%p type=%s state=0x%lx bytes=%llu",
+             (void*)address,error,info.BaseAddress,kind,info.State,(unsigned long long)info.RegionSize);
+    if (!summary[0]) snprintf(summary,224,"%s",message);
+    fprintf(stderr,"[guest-memory] %s\n",message);
+    SetLastError(error);
+}
+#endif
+
+static void* reserve_guest_alias(void) {
+    // Keep the original order, then search above TLS and below the modules.
+    const uint64_t preferred[] = {0x2000000000ull, 0x4000000000ull, 0x5000000000ull};
+    const uint64_t size = 64ull << 30;
+    for (unsigned i = 0; i < 3; ++i) {
+        void* p = VirtualAlloc((void*)(uintptr_t)preferred[i], size, MEM_RESERVE, PAGE_NOACCESS);
+        if (p) return p;
+#ifdef _WIN32
+        reservation_failure(preferred[i],size,GetLastError(),alias_conflict);
+#endif
+    }
+#ifdef _WIN32
+    for (uint64_t base = 0x3200000000ull; base <= 0x6000000000ull; base += 4ull << 30) {
+        if (base == preferred[1] || base == preferred[2]) continue;
+        void* p = VirtualAlloc((void*)(uintptr_t)base, size, MEM_RESERVE, PAGE_NOACCESS);
+        if (p) return p;
+        reservation_failure(base,size,GetLastError(),alias_conflict);
+    }
+#endif
+    return NULL;
+}
 static uint64_t heap_committed;
 
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
@@ -317,7 +363,7 @@ static int heap_watch_enabled;
 static uint64_t heap_watch_blocked[CATHERINE_HEAP_WATCH_SIZE / 4096 / 64];
 
 static void heap_watch_readability_held(uint64_t address, uint64_t bytes, int readable) {
-    const uint64_t base = CATHERINE_HEAP_WATCH_BASE, end = base + CATHERINE_HEAP_WATCH_SIZE;
+    const uint64_t base = (uintptr_t)heap, end = base + CATHERINE_HEAP_WATCH_SIZE;
     if (!bytes || address >= end || (address < base && bytes <= base - address)) return;
     const uint64_t first_address = address < base ? base : address;
     const uint64_t last_address = bytes - 1 > UINT64_MAX - address ? UINT64_MAX : address + bytes - 1;
@@ -332,8 +378,8 @@ static void heap_watch_readability_held(uint64_t address, uint64_t bytes, int re
 }
 
 int catherine_heap_watch_readable_held(uint64_t address, uint64_t bytes) {
-    if (!heap_watch_enabled || !bytes || address < CATHERINE_HEAP_WATCH_BASE) return 0;
-    const uint64_t offset = address - CATHERINE_HEAP_WATCH_BASE;
+    if (!heap_watch_enabled || !bytes || address < (uintptr_t)heap) return 0;
+    const uint64_t offset = address - (uintptr_t)heap;
     if (offset >= heap_committed || bytes > heap_committed - offset) return 0;
     const uint64_t first = offset / 4096, last = (offset + bytes - 1) / 4096;
     for (uint64_t word = first / 64; word <= last / 64; ++word) {
@@ -344,20 +390,21 @@ int catherine_heap_watch_readable_held(uint64_t address, uint64_t bytes) {
     return 1;
 }
 
-static void* reserve_guest_heap(void) {
+uint64_t catherine_heap_watch_base(void) { return (uintptr_t)heap; }
+
+static void* reserve_guest_heap_at(uint64_t address) {
     char setting[2];
     if (GetEnvironmentVariableA("NX_LINEAR_HEAP_WRITE_WATCH", setting, sizeof(setting)) == 1 &&
         setting[0] == '1') {
-        void* watched = VirtualAlloc((void*)(uintptr_t)CATHERINE_HEAP_WATCH_BASE, CATHERINE_HEAP_WATCH_SIZE,
+        void* watched = VirtualAlloc((void*)(uintptr_t)address, CATHERINE_HEAP_WATCH_SIZE,
                                      MEM_RESERVE | MEM_WRITE_WATCH, PAGE_NOACCESS);
         if (watched) {
             heap_watch_enabled = 1;
             fputs("[heap-write-watch] enabled private guest heap reservation\n", stderr);
             return watched;
         }
-        fprintf(stderr, "[heap-write-watch] reserve failed (%lu), using ordinary heap\n", GetLastError());
     }
-    return VirtualAlloc((void*)(uintptr_t)CATHERINE_HEAP_WATCH_BASE, CATHERINE_HEAP_WATCH_SIZE,
+    return VirtualAlloc((void*)(uintptr_t)address, CATHERINE_HEAP_WATCH_SIZE,
                         MEM_RESERVE, PAGE_NOACCESS);
 }
 
@@ -366,8 +413,8 @@ int catherine_heap_watch_active(void) { return heap_watch_enabled; }
 int catherine_heap_watch_begin(uint64_t address, uint64_t bytes, uint64_t* allocation_epoch) {
     if (!heap_watch_enabled) return 0;
     AcquireSRWLockShared(&heap_watch_lock);
-    const uint64_t offset = address - CATHERINE_HEAP_WATCH_BASE;
-    if (address < CATHERINE_HEAP_WATCH_BASE || offset > heap_committed || bytes > heap_committed - offset) {
+    const uint64_t offset = address - (uintptr_t)heap;
+    if (address < (uintptr_t)heap || offset > heap_committed || bytes > heap_committed - offset) {
         ReleaseSRWLockShared(&heap_watch_lock);
         return 0;
     }
@@ -829,8 +876,9 @@ static void error_guest_context(char *text,size_t capacity) {
     if(ReadProcessMemory(self,(void*)(uintptr_t)0x7000ccb640ull,&task_holder,8,NULL)&&task_holder&&
        ReadProcessMemory(self,(void*)(uintptr_t)task_holder,&task,8,NULL)&&task)
         ReadProcessMemory(self,(void*)(uintptr_t)(task+8),&phase,4,NULL);
-    snprintf(text,capacity,"root=%u puzzle_phase=%u slot=%u; last indirect target f_%llx (may precede fault); caller f_%llx; x0=0x%llx",
-        type,phase,slot,last_pc,thread_lr[slot],thread_x0[slot]);
+    snprintf(text,capacity,"root=%u puzzle_phase=%u slot=%u; last indirect target f_%llx (may precede fault); caller f_%llx; x0=0x%llx\n%s\nGuest memory: heap=%p alias=%p\nHeap conflict: %s\nAlias conflict: %s",
+        type,phase,slot,last_pc,thread_lr[slot],thread_x0[slot],game_info,heap,alias,
+        heap_conflict[0]?heap_conflict:"none recorded",alias_conflict[0]?alias_conflict:"none recorded");
 }
 static LONG WINAPI fault(EXCEPTION_POINTERS *e) {
     const LONG logged=catherine_error_exception(e);
@@ -871,16 +919,46 @@ int catherine_guest_main(void) {
     }
     trace_boot=getenv("CATHERINE_TRACE_BOOT")!=NULL || getenv("CATHERINE_TEST_CONFIRM")!=NULL;g_fnprof=trace_boot;const char *lookup_cache_mode=getenv("CATHERINE_GUEST_LOOKUP_CACHE");guest_lookup_cache_enabled=!(lookup_cache_mode && strcmp(lookup_cache_mode,"0")==0);setvbuf(stdout,NULL,_IONBF,0);
 #ifdef _WIN32
+    const int profile = asset_pak_peek_profile();
+    const char* region = profile == 0 ? "Western" : profile == 1 ? "Japanese" :
+                         profile == 2 ? "Chinese/Korean" : profile == 3 ? "Legacy Russian" : "Unknown";
+    snprintf(game_info,sizeof game_info,"PC port v%s | Game data: %s | Russian.pak: %s",
+             catherine_app_version(),region,asset_pak_russian_available() ? "loaded" :
+             asset_pak_russian_present() ? "present, inactive" : "absent");
+    fprintf(stderr,"[game] %s\n",game_info);
     catherine_error_guest_provider(error_guest_context);
     SetUnhandledExceptionFilter(fault);
 #endif
     load("assets/main.image",MOD_MAIN_BASE,MOD_MAIN_SIZE);load("assets/subsdk0.image",MOD_SUBSDK0_BASE,MOD_SUBSDK0_SIZE);load("assets/subsdk1.image",MOD_SUBSDK1_BASE,MOD_SUBSDK1_SIZE);load("assets/sdk.image",MOD_SDK_BASE,MOD_SDK_SIZE);void *stack=VirtualAlloc((void *)0x3000000000ull,1ull<<30,MEM_RESERVE,PAGE_NOACCESS);if(stack && !VirtualAlloc(stack,0x100000,MEM_COMMIT,PAGE_READWRITE))return 2;void *tls=VirtualAlloc((void *)0x3100000000ull,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);if(!stack||!tls){CATHERINE_FATAL("Runtime","Could not reserve guest stack/TLS (Windows error %lu)",GetLastError());return 2;}*(uint64_t *)((char *)tls+0x1f8)=(uintptr_t)tls+0x200;
+    // SVC GetInfo publishes the actual heap base. Keep the full 4 GiB heap
+    // aligned and below the first alias window even when Windows occupies it.
+    uint64_t heap_base = 0x1000000000ull;
+    for (;;) {
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
-    heap=reserve_guest_heap();
+        heap=reserve_guest_heap_at(heap_base);
 #else
-    heap=VirtualAlloc((void *)0x1000000000ull,4ull<<30,MEM_RESERVE,PAGE_NOACCESS);
+        heap=VirtualAlloc((void *)(uintptr_t)heap_base,4ull<<30,MEM_RESERVE,PAGE_NOACCESS);
 #endif
-    alias=VirtualAlloc((void *)0x2000000000ull,64ull<<30,MEM_RESERVE,PAGE_NOACCESS);if(!alias)alias=VirtualAlloc((void *)0x4000000000ull,64ull<<30,MEM_RESERVE,PAGE_NOACCESS);if(!alias)alias=VirtualAlloc((void *)0x5000000000ull,64ull<<30,MEM_RESERVE,PAGE_NOACCESS);if(!heap||!alias){CATHERINE_FATAL("Runtime","Could not reserve guest heap/alias address ranges (Windows error %lu)",GetLastError());fputs("Guest reservation failed\\n",stderr);return 2;}Cpu c={0};c.sp=(uintptr_t)stack+0x100000;c.tpidr=c.tpidrro=(uintptr_t)tls;c.x[0]=1;c.x[2]=0x7100000010ull;c.x[3]=0x7100000020ull;c.pc=MOD_SDK_BASE+0x29d9e0;HANDLE observer = CreateThread(NULL,0,watchdog,NULL,0,NULL);if(observer)CloseHandle(observer);puts("Entering Catherine SDK startup");rt_dispatch(&c);return 0;}
+        if (heap) break;
+        DWORD error = GetLastError();
+#ifdef _WIN32
+        reservation_failure(heap_base,4ull<<30,error,heap_conflict);
+        if (error == ERROR_INVALID_ADDRESS && heap_base < 0x1f00000000ull) {
+            heap_base += 4ull << 30;
+            continue;
+        }
+#endif
+        CATHERINE_FATAL("Runtime","Guest heap reservation failed at 0x%llx (4 GiB, Windows error %lu)",(unsigned long long)heap_base,error);
+        return 2;
+    }
+    alias=reserve_guest_alias();
+    if (!alias) {
+        DWORD error = GetLastError();
+        CATHERINE_FATAL("Runtime","Guest alias reservation failed (64 GiB, Windows error %lu, heap=%p)",error,heap);
+        return 2;
+    }
+    fprintf(stderr,"[guest-memory] heap=%p alias=%p\n",heap,alias);
+    Cpu c={0};c.sp=(uintptr_t)stack+0x100000;c.tpidr=c.tpidrro=(uintptr_t)tls;c.x[0]=1;c.x[2]=0x7100000010ull;c.x[3]=0x7100000020ull;c.pc=MOD_SDK_BASE+0x29d9e0;HANDLE observer = CreateThread(NULL,0,watchdog,NULL,0,NULL);if(observer)CloseHandle(observer);puts("Entering Catherine SDK startup");rt_dispatch(&c);return 0;}
 
 
 

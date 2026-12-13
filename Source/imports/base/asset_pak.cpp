@@ -459,6 +459,12 @@ extern "C" int asset_pak_read_romfs(void* output,uint64_t offset,size_t count){t
     if(optional_russian::read(output,offset,count))return 1;
     return asset_pak_read_romfs_base(output,offset,count);
 }catch(const std::exception& e){last_error=e.what();return 0;}}
+extern "C" int asset_pak_russian_present(void){
+    try{
+        return std::filesystem::exists(catherine_data_root()/"Russian.pak") ||
+               std::filesystem::exists(catherine_executable_root()/"Russian.pak");
+    }catch(...){return 0;}
+}
 extern "C" int asset_pak_russian_available(void){return optional_russian::reader().ready;}
 extern "C" int asset_pak_russian_asset(uint64_t offset,void** output,size_t* size){
     if(!output||!size)return 0;*output=nullptr;*size=0;

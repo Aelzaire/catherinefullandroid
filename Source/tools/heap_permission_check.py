@@ -40,7 +40,19 @@ unhandled: c->x[0]=UINT64_MAX;
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"Heap permission test failed line %d: %s\n",__LINE__,#x);abort();}}while(0)
 static TestCpu call(unsigned imm,uint64_t x0,uint64_t x1,uint64_t x2=0,uint64_t x3=0){TestCpu c;c.x[0]=x0;c.x[1]=x1;c.x[2]=x2;c.x[3]=x3;svc(&c,imm);return c;}
 int main(){
- heap=VirtualAlloc((void*)CATHERINE_HEAP_WATCH_BASE,CATHERINE_HEAP_WATCH_SIZE,MEM_RESERVE,PAGE_NOACCESS);CHECK(heap);heap_watch_enabled=1;
+#ifdef _WIN32
+ // Reproduce issue 51 with real occupied pages and exercise permission tracking
+ // on a relocated heap, including rejection of the old range.
+ for(uintptr_t i : {0x10ull,0x20ull,0x40ull,0x50ull})
+     CHECK(VirtualAlloc((void*)((i<<32)+65536),65536,MEM_RESERVE,PAGE_NOACCESS));
+ CHECK(!reserve_guest_heap_at(CATHERINE_HEAP_WATCH_BASE)&&GetLastError()==ERROR_INVALID_ADDRESS);
+ heap=reserve_guest_heap_at(CATHERINE_HEAP_WATCH_BASE+CATHERINE_HEAP_WATCH_SIZE);
+ CHECK(heap&&catherine_heap_watch_base()==(uintptr_t)heap);
+ CHECK(reserve_guest_alias()&&alias_conflict[0]);
+#else
+ heap=VirtualAlloc((void*)CATHERINE_HEAP_WATCH_BASE,CATHERINE_HEAP_WATCH_SIZE,MEM_RESERVE,PAGE_NOACCESS);CHECK(heap);
+#endif
+ heap_watch_enabled=1;
  const uint64_t base=(uintptr_t)heap,alias_address=0x3000100000ull;
  CHECK(VirtualAlloc((void*)alias_address,2ull<<20,MEM_RESERVE,PAGE_NOACCESS));
  CHECK(call(1,0,2ull<<20).x[0]==0);

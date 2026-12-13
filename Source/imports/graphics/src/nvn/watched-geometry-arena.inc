@@ -11,7 +11,6 @@ constexpr size_t kPruneAt = kMaxEntries - 512;
 constexpr uint64_t kPruneInterval = 120;
 constexpr uint64_t kInactiveGenerations = 240;
 constexpr uint64_t kAlignment = 256;
-constexpr uint64_t kHeapBase = CATHERINE_HEAP_WATCH_BASE;
 constexpr uint64_t kHeapSize = CATHERINE_HEAP_WATCH_SIZE;
 constexpr uint64_t kPage = 4096;
 
@@ -35,7 +34,7 @@ struct PageSpan {
 
 PageSpan watched_span(const uint8_t* p, uint64_t size) {
     const uint64_t a = uintptr_t(p);
-    if (!size || a < kHeapBase || a - kHeapBase >= kHeapSize || size > kHeapSize - (a - kHeapBase)) return {};
+    if (!size || a < catherine_heap_watch_base() || a - catherine_heap_watch_base() >= kHeapSize || size > kHeapSize - (a - catherine_heap_watch_base())) return {};
     const uint64_t first = a & ~(kPage - 1);
     const uint64_t end = (a + size + kPage - 1) & ~(kPage - 1);
     return {first, end - first};
@@ -196,7 +195,7 @@ struct GeometryArena {
                 ++stats.failed;
                 return false;
             }
-            page_epochs[(a - kHeapBase) / kPage] = stamp;
+            page_epochs[(a - catherine_heap_watch_base()) / kPage] = stamp;
         }
         stats.dirty_pages += written;
         return true;
@@ -204,16 +203,16 @@ struct GeometryArena {
 
     bool clean(PageSpan span, uint64_t since) const {
         if (!since || since < unreliable_epoch) return false;
-        const auto* first = page_epochs.get() + (span.first - kHeapBase) / kPage;
+        const auto* first = page_epochs.get() + (span.first - catherine_heap_watch_base()) / kPage;
         return std::none_of(first, first + span.bytes / kPage, [since](uint64_t p) { return p > since; });
     }
 
     void invalidate(const uint8_t* p, uint64_t size) {
         if (!page_epochs || !size || disabled) return;
         const uint64_t a = uintptr_t(p);
-        if (a >= kHeapBase + kHeapSize || (a < kHeapBase && size <= kHeapBase - a)) return;
-        const uint64_t lo = std::max(a, kHeapBase);
-        const uint64_t hi = size > kHeapBase + kHeapSize - a ? kHeapBase + kHeapSize : a + size;
+        if (a >= catherine_heap_watch_base() + kHeapSize || (a < catherine_heap_watch_base() && size <= catherine_heap_watch_base() - a)) return;
+        const uint64_t lo = std::max(a, catherine_heap_watch_base());
+        const uint64_t hi = size > catherine_heap_watch_base() + kHeapSize - a ? catherine_heap_watch_base() + kHeapSize : a + size;
         const auto span = watched_span(reinterpret_cast<const uint8_t*>(lo), hi - lo);
         if (!span.bytes) return;
         const auto stamp = ++epoch;
@@ -222,7 +221,7 @@ struct GeometryArena {
         if (span.bytes > kMaxBytes) {
             unreliable_epoch = stamp;
         } else {
-            std::fill_n(page_epochs.get() + (span.first - kHeapBase) / kPage, pages, stamp);
+            std::fill_n(page_epochs.get() + (span.first - catherine_heap_watch_base()) / kPage, pages, stamp);
         }
     }
 
