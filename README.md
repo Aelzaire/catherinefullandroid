@@ -14,6 +14,7 @@ Based on the Switch version of the game.
 - Updated Menus, Xbox controllers and more now have updated tutorials.
 - Real game configuration options that are inside of the game like a real PC game. Includes things like MSAA anti-aliasing and FMV smoothing.
 - Separate Rebind-able keys for both Player 1 and Player 2.
+- **Online confessional voting has been restored.** See how other players answered each question. The game shows built-in results when there are too few votes or the service is offline.
 - Local co-op. Online play is planned. For now: Babel Pair and Colosseum automatically use local co-op and stay greyed out until two distinct input devices are connected and assigned.
 
 ## Screenshots
@@ -157,7 +158,6 @@ layout and verification commands.
 
 ## Planned Updates in Order of Importance
 
-- Restore the voting system (Done, will be in the next version)
 - Implement multiplayer (In progress)
 - More configuration options like FSR and DLSS.
 - A custom level editor.
