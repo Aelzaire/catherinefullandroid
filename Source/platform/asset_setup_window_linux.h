@@ -18,7 +18,7 @@ typedef struct {
     int page, enabled, selection, count;
     char notes[32768];
     unsigned short starts[10032];
-    int lines, top, skip_selected;
+    int lines, top, skip_selected, russian;
     char paths[3][4096], note[512], choices[64][4096];
 } CatherineSetupProgress;
 
@@ -123,6 +123,12 @@ static void catherine_draw_setup(SDL_Window *window,cairo_surface_t* logo,Cather
         catherine_setup_text(cr,"Decrypted Files",555,296,25,CAIRO_FONT_WEIGHT_BOLD);
         cairo_set_source_rgb(cr,.2,.1,.15);catherine_setup_wrapped(cr,"Requires keys, supplied by you.",65,375,350);
         catherine_setup_wrapped(cr,"Files must already be decrypted.",490,375,350);
+        cairo_rectangle(cr,255,444,22,22);
+        if(p->russian){cairo_set_source_rgb(cr,.95,0,.38);cairo_fill(cr);cairo_set_source_rgb(cr,1,1,1);
+            cairo_move_to(cr,260,455);cairo_line_to(cr,265,460);cairo_line_to(cr,273,449);cairo_set_line_width(cr,3);cairo_stroke(cr);}
+        else{cairo_set_line_width(cr,1.5);cairo_stroke(cr);}
+        cairo_set_source_rgb(cr,.12,.08,.1);
+        catherine_setup_text(cr,"Download Russian translation (133 MB)",290,461,17,CAIRO_FONT_WEIGHT_NORMAL);
     }else if(p->page==1) {
         for(int i=0;i<3;i++) {
             if(i==2&&!(p->enabled&4))continue;
@@ -161,6 +167,9 @@ static const char* setup_command(CatherineSetupProgress*p,int x,int y,int activa
     if(p->page==3&&wheel){int n=p->selection-wheel;if(n<0)n=0;if(n>=p->count)n=p->count-1;p->selection=n;}
     if(p->page==7&&wheel)p->top=SDL_clamp(p->top-wheel,0,SDL_max(0,p->lines-NOTES_VISIBLE));
     if(back)return p->page==7?"no":p->page==5||p->page==6?"skip":p->page==8?"cancel":"back";
+    if(p->page==0&&activate&&x>=245&&x<=650&&y>=432&&y<=480){
+        p->russian=!p->russian;return p->russian?"russian-on":"russian-off";
+    }
     if(p->page==0){p->hovered=(y>=240&&y<=335)?(x>=40&&x<430?1:x>=470&&x<860?2:0):0;if(activate)return p->hovered==1?"containers":p->hovered==2?"folders":NULL;}
     if(!activate)return NULL;
     if(p->page==1){for(int i=0;i<3;i++)if(x>=710&&y>=215+i*70&&y<=257+i*70&&(p->enabled&(1<<i))){snprintf(choice,sizeof choice,"browse%d",i);return choice;}if(y>=455&&y<=497&&x>=710&&x<=860&&(p->enabled&8))return "install";}
@@ -253,6 +262,7 @@ static pid_t catherine_monitor_setup(pid_t child, int fd, int command_fd, int *s
                 if(event.type==SDL_KEYDOWN&&progress.page==0&&(event.key.keysym.sym==SDLK_TAB||event.key.keysym.sym==SDLK_RIGHT||event.key.keysym.sym==SDLK_LEFT)){progress.hovered=progress.hovered==2?1:2;redraw=1;}
                 int x=progress.page==0?(progress.hovered==2?650:230):785,y=progress.page==0?280:475,w,h;SDL_GetWindowSize(window,&w,&h);
                 if(event.type==SDL_MOUSEMOTION||event.type==SDL_MOUSEBUTTONUP){x=(event.type==SDL_MOUSEMOTION?event.motion.x:event.button.x)*SETUP_WIDTH/w;y=(event.type==SDL_MOUSEMOTION?event.motion.y:event.button.y)*SETUP_HEIGHT/h;activate=event.type==SDL_MOUSEBUTTONUP&&event.button.button==SDL_BUTTON_LEFT;redraw=1;}
+                if(event.type==SDL_KEYDOWN&&progress.page==0&&event.key.keysym.sym==SDLK_r&&!event.key.repeat){activate=1;x=260;y=455;}
                 int wheel=event.type==SDL_MOUSEWHEEL?event.wheel.y:0;
                 if(event.type==SDL_KEYDOWN&&progress.page==7){
                     SDL_Keycode key=event.key.keysym.sym;

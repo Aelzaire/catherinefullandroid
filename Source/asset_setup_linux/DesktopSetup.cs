@@ -12,6 +12,7 @@ sealed class DesktopSetup
     ContainerSource? container;
     SourceSearchResult? search;
     int page, selected;
+    bool downloadRussian;
     public DesktopSetup(string root, string pack, LinuxSetupDialogs dialogs, CancellationTokenSource cancellation)
     { this.root=root;this.pack=pack;this.dialogs=dialogs;this.cancellation=cancellation; }
     static string Clean(string s)=>s.Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');
@@ -80,6 +81,7 @@ sealed class DesktopSetup
             while(true)
             {
                 string command=Read();
+                if(page==0 && (command=="russian-on" || command=="russian-off")){downloadRussian=command=="russian-on";continue;}
                 if(command=="back"){View(0,"What game files do you have?");continue;}
                 if(command=="containers"){View(1,"Select your keys and base game:");continue;}
                 if(command=="folders"){View(2,"Select your extracted game files. The game version is detected automatically.");continue;}
@@ -108,7 +110,12 @@ sealed class DesktopSetup
                         View(1,error);continue;
                     }
                     if(command=="install"&&container?.Ready==true)
-                    {View(8,"Installing game files…");new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,container.Profile).RunContainer(container);return 0;}
+                    {
+                        View(8,"Installing game files…");
+                        if(downloadRussian)RussianDownload.Install(Report,cancellation.Token);
+                        new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,container.Profile).RunContainer(container);
+                        return 0;
+                    }
                     if(command=="select")
                     {
                         string? folder=dialogs.PickDirectory();if(folder==null){View(2);continue;}
@@ -125,6 +132,7 @@ sealed class DesktopSetup
                         selected=int.Parse(command[6..]);if(selected<0||selected>=search.Candidates.Count)continue;
                         var choice=search.Candidates[selected];
                         View(8,"Installing game files…");
+                        if(downloadRussian)RussianDownload.Install(Report,cancellation.Token);
                         new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,AssetManifest.Load(Path.Combine(root,AssetProfiles.Manifest(choice.Locale)))).RunExtracted(choice.Folder);return 0;
                     }
                 }

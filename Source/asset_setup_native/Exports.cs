@@ -78,6 +78,8 @@ static unsafe class NativeExports
      return s.Updater.Check(path,Environment.GetEnvironmentVariable("CATHERINE_UPDATER_TEST_RELEASE"))?1:0;
     case 10:
      using(var cleanup=new GameUpdater(s.Root,Environment.ProcessPath!,s.Report,token))cleanup.Cleanup();break;
+    case 12:
+     RussianDownload.Install(s.Report,token);break;
     case 11:
      if(s.Updater==null)throw new IOException("Check for updates first.");
      s.Updater.SkipVersion();break;

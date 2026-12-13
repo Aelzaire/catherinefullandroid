@@ -23,7 +23,7 @@ int catherine_linux_run(int (*guest)(void));
 extern const unsigned char catherine_asset_setup_start[], catherine_asset_setup_end[];
 
 extern const char* catherine_app_version(void);
-static int prepare_only;
+static int prepare_only, download_russian;
 static char *game_source, *update_source, *keys_source, *requested_pack;
 
 static int asset_setup_error(const char *message) {
@@ -130,6 +130,7 @@ static int run_asset_setup(const char *root, char **argv) {
     if (game_source) { args[count++] = "--container-game"; args[count++] = game_source; }
     if (update_source) { args[count++] = "--container-update"; args[count++] = update_source; }
     if (keys_source) { args[count++] = "--keys"; args[count++] = keys_source; }
+    if (prepare_only && download_russian) args[count++] = "--download-russian";
     if (prepare_only) { args[count++] = "--packed"; args[count++] = "--launcher-progress"; }
     char **progress_arg = &args[count];
     if (headless) args[count++] = "--headless";
@@ -165,6 +166,7 @@ int main(int argc, char **argv) {
     if (length <= 0 || length == sizeof(executable) - 1) return 2;
     executable[length] = 0;
     *strrchr(executable, '/') = 0;
+    if (setenv("CATHERINE_GAME_DIRECTORY", executable, 1)) return 2;
     int japanese_profile=0,asian_profile=0,russian_profile=0,profile_selected=0;
     for(int i=1;i<argc;++i)if(!strcmp(argv[i],"--profile")){
         if(profile_selected||++i>=argc||(strcmp(argv[i],"western")&&strcmp(argv[i],"japanese")&&strcmp(argv[i],"asian")&&strcmp(argv[i],"russian")))return asset_setup_error("Use --profile western, --profile japanese --profile asian or --profile russian.");
@@ -206,6 +208,7 @@ int main(int argc, char **argv) {
     char *pack = NULL;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--prepare")) continue;
+        if (prepare_only && !strcmp(argv[i], "--download-russian")) {download_russian=1;continue;}
         if (!strcmp(argv[i], "--profile")) {++i;continue;}
         char **destination = NULL;
         const char *value = NULL;

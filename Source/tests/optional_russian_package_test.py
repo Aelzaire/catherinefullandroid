@@ -87,11 +87,11 @@ class OptionalRussianPackageTests(unittest.TestCase):
     def test_launcher_addon(self):
         import json
         profile = json.loads((ROOT / "recomplauncher.json").read_text())
-        addon, = [i for i in profile["inputs"] if i.get("destination") == "Russian.pak"]
-        self.assertTrue(addon["optional"])
-        self.assertEqual(addon["role"], "dlc")
-        self.assertEqual(addon["formats"], [{"type": "file", "extensions": ["pak"]}])
-        self.assertNotIn("Russian.pak", str(profile["prepare"]))
+        self.assertFalse(any(i.get("id") == "russian" for i in profile["inputs"]))
+        addon, = [i for i in profile["prepare"]["options"] if i["id"] == "russian"]
+        self.assertIs(addon["default"], False)
+        self.assertEqual(addon["args"], ["--download-russian"])
+        self.assertNotIn("--download-russian", profile["prepare"]["args"])
 
     def test_standalone_pack(self):
         path = self.workspace / "Russian.pak"

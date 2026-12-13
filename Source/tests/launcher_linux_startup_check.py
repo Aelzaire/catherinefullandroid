@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory(prefix='launcher paths ', dir=out) as temporary
     for arg in ('--headless', '--launcher-progress', '--packed', '--container-game','--container-update','--keys',str(data), str(game), str(update),str(keys)):
         assert 'ARG:'+arg+'\n' in output, (arg, output)
     assert 'progress 1 Fixture ready' in output
+    assert 'ARG:--download-russian' not in output
+    assert 'ARG:--download-russian' in run(['--prepare','--download-russian'],0)
     run(['--prepare'], 9, dict(env, SETUP_RESULT='9'))
     run(['--prepare', '--game', str(game)], 0)
     output=run(['--prepare','--game='+str(game),'--keys='+str(keys),'--update='],0)

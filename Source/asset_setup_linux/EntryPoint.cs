@@ -11,7 +11,7 @@ static class EntryPoint
         string? requestedPack = null, updateVersion=null;
         string? containerGame=null,containerUpdate=null,keys=null;
         var sources = new List<string>();
-        bool headless = false, scanOnly = false, nativeProgress = false, launcher = false, packed = false;
+        bool downloadRussian = false, headless = false, scanOnly = false, nativeProgress = false, launcher = false, packed = false;
         LinuxSetupDialogs? dialogs = null;
         using var cancellation = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
@@ -42,6 +42,7 @@ static class EntryPoint
                         containerUpdate=Path.GetFullPath(args[++i]);break;
                     case "--keys" when i + 1 < args.Length:
                         keys=Path.GetFullPath(args[++i]);break;
+                    case "--download-russian": downloadRussian=true;break;
                     case "--launcher-progress":
                         launcher = true; break;
                     case "--packed":
@@ -101,7 +102,10 @@ static class EntryPoint
                 if (progress.Stage == lastStage && now - lastUpdate < 500 && progress.Fraction < 1) return;
                 lastStage = progress.Stage;
                 lastUpdate = now;
-                if (launcher) LauncherProgress.Report(containerGame!=null?LauncherProgress.ContainerState(progress):progress);
+                if (launcher) {
+                    var state = containerGame!=null?LauncherProgress.ContainerState(progress):progress;
+                    LauncherProgress.Report(downloadRussian ? state with { Fraction=.05+.95*state.Fraction } : state);
+                }
                 else dialogs.Report(progress);
             }
             void Log(string text)
@@ -111,6 +115,7 @@ static class EntryPoint
                 dialogs.Notice(text);
             }
 
+            if(downloadRussian && launcher && !scanOnly) RussianDownload.Install(p=>LauncherProgress.Report(p with { Fraction=.05*p.Fraction }),cancellation.Token);
             if(File.Exists(pack)&&!scanOnly)
                 new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,detected).EnsureShaders();
             else if(containerGame!=null)

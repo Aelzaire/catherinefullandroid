@@ -35,7 +35,7 @@ constexpr UINT update_reveal_delay_ms = 1000;
 constexpr UINT update_error_delay_ms = 2500;
 struct Window {
     HWND hwnd = nullptr, choices[2] = {}, paths[3] = {}, browse[3] = {}, action = nullptr, back = nullptr,
-         log = nullptr, combo = nullptr, problems = nullptr, bar = nullptr;
+         russian = nullptr, log = nullptr, combo = nullptr, problems = nullptr, bar = nullptr;
     void *session = nullptr;
     std::thread worker;
     std::mutex mutex;
@@ -314,6 +314,7 @@ struct Window {
     void Layout() {
         for (int i = 0; i < 2; i++)
             Place(choices[i], 36 + i * 440, 185, 388, 315, page == 0);
+        Place(russian, 275, 506, 380, 36, page == 0);
         bool show_update = UpdateAvailable();
         for (int i = 0; i < 3; i++) {
             bool visible = page == 1 && (i < 2 || show_update);
@@ -361,8 +362,10 @@ struct Window {
         SetTimer(hwnd, progress_timer, 50, nullptr);
         if (updater && op == 8)
             SetTimer(hwnd, update_reveal_timer, update_reveal_delay_ms, nullptr);
-        worker = std::thread([this, op, path = std::move(path)] {
-            int code = catherine_setup_operation(session, op, path.c_str());
+        bool download = (op == 5 || op == 6) && SendMessageW(russian, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        worker = std::thread([this, op, download, path = std::move(path)] {
+            int code = download ? catherine_setup_operation(session, 12, L"") : 0;
+            if (!code) code = catherine_setup_operation(session, op, path.c_str());
             PostMessageW(hwnd, finished_message, WPARAM(code), 0);
         });
     }
@@ -497,7 +500,7 @@ struct Window {
                         SetWindowTextW(p, L"");
             } else {
                 page = 4;
-                stage = updater ? L"The update could not be installed. Your existing game is retained." : L"The selected files are incomplete, invalid, or unreadable.";
+                stage = error.find(L"Russian.pak") != std::wstring::npos ? L"Russian translation download failed." : updater ? L"The update could not be installed. Your existing game is retained." : L"The selected files are incomplete, invalid, or unreadable.";
                 SetWindowTextW(problems, error.c_str());
             }
             Layout();
@@ -696,6 +699,7 @@ struct Window {
             paths[i] = Control(L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER, 200 + i);
             browse[i] = Control(L"BUTTON", L"Browse…", BS_PUSHBUTTON, 300 + i);
         }
+        russian = Control(L"BUTTON", L"Download Russian translation (133 MB)", BS_AUTOCHECKBOX, 406);
         action = Control(L"BUTTON", L"", BS_DEFPUSHBUTTON, 400);
         back = Control(L"BUTTON", L"Back", BS_PUSHBUTTON, 401);
         log = Control(L"BUTTON", L"Open Full Log", BS_PUSHBUTTON, 402);

@@ -13,9 +13,10 @@ Automated setup accepts files, rather than extracted folders:
 - Update: an optional Western 1.0.1 or 1.0.1a NSP. Japanese and Chinese/Korean installations
   completely ignore an update path without opening it.
 
-In RecompLauncher, the optional Russian translation appears under Add-ons.
-Select the standalone Russian.pak from the release. The launcher places it
-beside the executable. No extra game arguments or asset rebuild are required.
+The optional **Download Russian translation (133 MB)** checkbox in Easy Setup
+adds `--download-russian` to `--prepare`. Catherine downloads and verifies the
+pack from GitHub beside the executable, even when the data directory is redirected.
+Existing packs are retained. Manual installation beside the executable still works.
 
 Both launchers invoke the same game executable with these paths:
 

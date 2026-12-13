@@ -58,11 +58,16 @@ static const wchar_t *read_launch_arguments(wchar_t *path, DWORD capacity) {
     int argc = 0;
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return L"Could not read the launch arguments.";
+    _wputenv_s(L"CATHERINE_INSTALL_RUSSIAN", L"");
     for (int i = 1; i < argc; ++i) if (!wcscmp(argv[i], L"--prepare")) prepare_only = 1;
     const wchar_t *error = NULL;
     uint32_t target = 0;
     BOOL startup_menu = FALSE;
     for (int index = 1; index < argc; ++index) {
+        if (!wcscmp(argv[index], L"--download-russian") && prepare_only) {
+            _wputenv_s(L"CATHERINE_INSTALL_RUSSIAN", L"1");
+            continue;
+        }
         if (wcscmp(argv[index], L"--prepare") == 0) { prepare_only = 1; continue; }
         if (!wcscmp(argv[index], L"--profile")) {
             if(profile_selected || ++index>=argc || (wcscmp(argv[index],L"western") && wcscmp(argv[index],L"japanese") && wcscmp(argv[index],L"asian") && wcscmp(argv[index],L"russian"))) {error=L"Use --profile western, --profile japanese --profile asian or --profile russian.";break;}
