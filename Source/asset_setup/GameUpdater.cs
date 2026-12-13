@@ -14,6 +14,7 @@ sealed class GameUpdater : IDisposable
 {
  internal const string Repository="ThreeToucansInATrenchcoat/catherinefullbody";
  internal string Version {get;private set;}="";
+ internal string Notes {get;private set;}="";
  internal string DownloadUrl="",Digest="";internal long DownloadBytes;
  readonly string root,currentExe;readonly Action<ProgressState> report;
  readonly CancellationToken cancel;
@@ -29,6 +30,62 @@ sealed class GameUpdater : IDisposable
   static System.Version Normalize(System.Version v)=>new(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision));
   return a!=null&&b!=null&&Normalize(a)>Normalize(b);
  }
+ // Render GitHub notes as text only, without opening links or fetching images.
+ internal static string FormatNotes(string? body){
+  if(string.IsNullOrWhiteSpace(body))return "No release notes were provided.";
+  // Keep the UTF-8 desktop message within the Linux reader's 32 KiB line buffer.
+  bool truncated=body.Length>10000;
+  if(truncated)body=body[..(char.IsHighSurrogate(body[9999])?9999:10000)];
+  var lines=new List<string>();
+  foreach(string raw in body.ReplaceLineEndings("\n").Split('\n')){
+   string line=Regex.Replace(raw,@"[\x00-\x1F]"," ").Trim();
+   if(line.StartsWith("<img",StringComparison.OrdinalIgnoreCase)||line.StartsWith("![")||line is "---" or "***")continue;
+   line=Regex.Replace(line,@"^#{1,6}\s+","").Replace("**","").Replace("`","");
+   line=Regex.Replace(line,@"\[([^\[\]]+)\]\([^)]*\)","$1");
+   if(line.StartsWith("- ")||line.StartsWith("* "))line="\u2022 "+line[2..];
+   else if(line.Length>1&&line.StartsWith('*')&&line.EndsWith('*'))line=line[1..^1];
+   if(line.Length>0||lines.Count>0&&lines[^1].Length>0)lines.Add(line);
+  }
+  if(truncated)lines.Add("... Full release notes are on GitHub.");
+  string result=string.Join('\n',lines).Trim();
+  return result.Length==0?"No release notes were provided.":result;
+ }
+ string SettingsPath => Path.Combine(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA") is {Length:>0} data?data:root,"catherine-settings.ini");
+ internal static string SkippedVersion(string path,string? save=null){
+  string text="";
+  System.Text.Encoding encoding=new System.Text.UTF8Encoding(false,true);
+  if(File.Exists(path)){
+   using var reader=new StreamReader(path,encoding,true);
+   text=reader.ReadToEnd();
+   encoding=reader.CurrentEncoding;
+  }
+  string newline=text.Contains("\r\n")?"\r\n":"\n";
+  var lines=text.ReplaceLineEndings("\n").Split('\n').ToList();
+  int section=-1,key=-1;bool active=false;
+  for(int i=0;i<lines.Count;i++){
+   string line=lines[i].Trim();
+   if(line.StartsWith('[')){
+    active=line.Equals("[Updater]",StringComparison.OrdinalIgnoreCase);
+    if(active)section=i;
+   }else if(active){
+    int eq=line.IndexOf('=');
+    if(eq>0&&line[..eq].Trim().Equals("SkippedVersion",StringComparison.OrdinalIgnoreCase))key=i;
+   }
+  }
+  if(save==null)return key<0?"":lines[key].Split('=',2)[1].Trim();
+  if(!Regex.IsMatch(save,@"^v?\d+(\.\d+){1,3}\z"))throw new ArgumentException("Invalid release tag.");
+  string entry="SkippedVersion="+save;
+  if(key>=0)lines[key]=entry;
+  else if(section>=0)lines.Insert(section+1,entry);
+  else {if(lines[^1].Length==0)lines.RemoveAt(lines.Count-1);lines.Add("[Updater]");lines.Add(entry);lines.Add("");}
+  string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+  try{
+   File.WriteAllText(tmp,string.Join(newline,lines),encoding);
+   File.Move(tmp,path,true);
+  }finally{File.Delete(tmp);}
+  return save;
+ }
+ internal void SkipVersion()=>SkippedVersion(SettingsPath,Version);
  internal void Cleanup(){gate ??= new FileStream(Path.Combine(root,".catherine-update.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);Recover(root,currentExe);}
  internal bool Check(string current,string? testTag=null){
   gate ??= new FileStream(Path.Combine(root,".catherine-update.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
@@ -43,6 +100,8 @@ sealed class GameUpdater : IDisposable
   if(r.GetProperty("draft").GetBoolean()||r.GetProperty("prerelease").GetBoolean())return false;
   Version=r.GetProperty("tag_name").GetString()??"";
   if(!Regex.IsMatch(Version,@"^v?\d+(\.\d+){1,3}$")||(testTag==null&&!Newer(Version,current)))return false;
+  if(testTag==null&&SkippedVersion(SettingsPath).TrimStart('v')==Version.TrimStart('v'))return false;
+  Notes=FormatNotes(r.TryGetProperty("body",out var body)&&body.ValueKind==JsonValueKind.String?body.GetString():null);
   string platform=OperatingSystem.IsWindows()?"Windows-x86_64.zip":"Linux-x86_64.tar.gz";
   var matches=r.GetProperty("assets").EnumerateArray().Where(a=>(a.GetProperty("name").GetString()??"").EndsWith("-"+platform,StringComparison.Ordinal)).ToArray();
   if(matches.Length!=1)throw new IOException("No unique update package is available for this platform.");

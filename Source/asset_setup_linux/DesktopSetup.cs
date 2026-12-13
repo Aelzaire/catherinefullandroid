@@ -15,13 +15,13 @@ sealed class DesktopSetup
     public DesktopSetup(string root, string pack, LinuxSetupDialogs dialogs, CancellationTokenSource cancellation)
     { this.root=root;this.pack=pack;this.dialogs=dialogs;this.cancellation=cancellation; }
     static string Clean(string s)=>s.Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');
-    void View(int next, string message="")
+    void View(int next, string message="", string notes="")
     {
         page=next;
         if(message.Length==0)message=next==1?"Select your keys and base game:":next==2?"Select your extracted game files. The game version is detected automatically.":"";
         int enabled=container==null?1:container.Ready?15:3;
         if(container?.SupportsUpdate!=true)enabled&=~4;
-        Console.WriteLine("V\t"+page+"\t"+enabled+"\t"+Clean(message)+"\t"+string.Join("\t",paths.Select(Clean))+"\t"+Clean(updateNote));
+        Console.WriteLine("V\t"+page+"\t"+enabled+"\t"+Clean(message)+"\t"+string.Join("\t",paths.Select(Clean))+"\t"+Clean(updateNote)+(page==7?"\t"+notes.Replace('\n','\u001e'):""));
         if(page==3&&search!=null)foreach(var c in search.Candidates)Console.WriteLine("L\t"+Clean(c.ToString()));
         Console.Out.Flush();
     }
@@ -57,8 +57,15 @@ sealed class DesktopSetup
             if(input?.IsCompleted==true)Read();return 0;
         }
         if(!available)return 0;
-        View(7,$"There is an update available ({updater.Version}) do you want to update?");
-        if(Read()!="yes")return 0;
+        View(7,$"Update to {updater.Version}? Skip hides this version until the next release.",updater.Notes);
+        string decision=Read();
+        if(decision=="skip-version"){
+            try{updater.SkipVersion();}
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+                View(6,"Could not save your choice. This update may appear again.");Read();
+            }
+        }
+        if(decision!="yes")return 0;
         View(8,"Downloading update…");
         try{updater.DownloadAndApply(false);return 4;}
         catch(Exception e)when(e is not OperationCanceledException){View(6,"The update could not be installed. "+e.GetBaseException().Message);Read();return 0;}

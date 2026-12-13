@@ -5,11 +5,12 @@ import hashlib,re,struct,zipfile
 COMMON_FILES=(
     'recomplauncher.json','assets-required.json','assets-required-jpn.json',
     'assets-required-asian.json','assets-required-russian.json','assets-profiles.json','SMAA-LICENSE.txt',
-    'ASSET-TOOLS-LICENSES.txt','LIBDEFLATE-LICENSE.txt','version.txt','Russian.pak',
+    'ASSET-TOOLS-LICENSES.txt','LIBDEFLATE-LICENSE.txt','version.txt',
 )
 WINDOWS_FILES=('Catherine.exe','CatherineInterpolation.dll','open_svpflow.dll',
                'svpflow1_vs.dll','svpflow2_vs.dll','open-svpflow-LICENSE.txt')
-RUNTIME_ARTWORK=('CathAssets/prompts.rgba',)+tuple(
+POLL_ARTWORK=tuple('CathAssets/Polls/'+lang+'.rgba' for lang in ('en','fr','de','it','es','ja','zh-TW','ko','ru'))
+RUNTIME_ARTWORK=('CathAssets/prompts.rgba',)+POLL_ARTWORK+tuple(
     'CathAssets/Tutorials/'+family+'/tutorial.bc3'
     for family in ('KeyboardMouse','Xbox','PS5','Switch','PS4'))+('CathAssets/Fonts/Chivo-Regular.ttf','CathAssets/Fonts/OFL-Chivo.txt')
 
@@ -40,14 +41,13 @@ def validate_layout(stage,source_root,platform):
         expected.update('ffmpeg-runtime/'+n for n in ('COPYING.LGPLv2.1','build_bundled_ffmpeg.sh','README.txt'))
     actual={p.relative_to(stage).as_posix()for p in stage.rglob('*')if p.is_file()}
     assert actual==expected,dict(missing=sorted(expected-actual),unexpected=sorted(actual-expected))
-    validate_russian_pack(stage/'Russian.pak')
-    assert digest(stage/'Russian.pak')==digest(source_root/'Source/resources/Russian.pak'),'Stale Russian translation pack'
     assert not any(n.lower().endswith(('.cmd','.bat'))for n in actual)
     for name in RUNTIME_ARTWORK:
         assert digest(stage/name)==digest(source_root/'Source'/name),('Stale runtime artwork',name)
     header=(stage/'CathAssets/prompts.rgba').read_bytes()[:12]
     assert header[:8]==b'CATRIMG1' and 0<struct.unpack_from('<I',header,8)[0]<=4096
     for name in RUNTIME_ARTWORK:
+        if name in POLL_ARTWORK:assert(stage/name).stat().st_size==1320*472*4
         if name.endswith('tutorial.bc3'):assert(stage/name).stat().st_size==4*1024*1024
     assert(stage/'recomplauncher.json').read_bytes()==(source_root/'recomplauncher.json').read_bytes()
     for name in ('assets-required.json','assets-required-jpn.json','assets-required-asian.json','assets-required-russian.json','assets-profiles.json','SMAA-LICENSE.txt','LIBDEFLATE-LICENSE.txt','version.txt'):

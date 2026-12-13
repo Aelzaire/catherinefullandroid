@@ -3272,8 +3272,6 @@ L_70000e2798:;
     c->x[0] = (uint64_t)(0ull | x20);
     { uint64_t ea = x8 + 0x10ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     c->pc = x8; c->x[30] = 0x70000e27b0ull; c->x[8] = x8; c->x[9] = x9; c->x[20] = x20; c->x[22] = x22; rt_dispatch(c); x8 = c->x[8]; x9 = c->x[9];
-    /* Keep the sprite update/animation state, but use the native no-art sentinel for Offline only. */
-    if (x20 == x19 + 0x16190ull) { ST32(x20 + 0x8ull, 0xffffu); }
     { uint64_t ea = x22 - 4; uint64_t v = LD32(ea); x8 = (uint64_t)(v); }
     { uint64_t ea = x20 + 0x98ull; uint64_t v = LD32(ea); x9 = (uint64_t)(v); }
     { uint64_t ea = x20 + 0x1cull; ST32(ea, (uint32_t)x8); }
@@ -3303,6 +3301,27 @@ L_70000e2800:;
     c->x[8] = x8; c->x[9] = x9; c->x[19] = x19; c->x[20] = x20; c->x[22] = x22; c->sp = sp_; return;
     c->x[8] = x8; c->x[9] = x9; c->x[19] = x19; c->x[20] = x20; c->x[22] = x22; c->sp = sp_; rt_udf(c, 0x70000e2818ull);
     c->x[8] = x8; c->x[9] = x9; c->x[19] = x19; c->x[20] = x20; c->x[22] = x22; c->sp = sp_; rt_udf(c, 0x70000e281cull);
+}
+
+extern int catherine_text_language_index(void);
+extern void catherine_poll_begin(unsigned, unsigned, int);
+extern int catherine_poll_result(unsigned, int);
+
+/* Resolve the save's packed row/column using the same table as the results screen. */
+static unsigned confessional_question(Cpu *c, unsigned *choice) {
+    const uint64_t save_ptr = LD64(0x7000cc9f60ull), db_ptr = LD64(0x7000cc9f98ull);
+    if (!save_ptr || !db_ptr) return 0;
+    const uint64_t save = LD64(save_ptr), db = LD64(db_ptr);
+    if (!save || !db) return 0;
+    const uint32_t packed = LD32(save + 0xc958);
+    const uint32_t row = packed >> 16, col = packed & 65535u;
+    const uint64_t resources = LD64(db + 0x80);
+    if (!resources) return 0;
+    const uint64_t qa = LD64(resources + 0x1f0);
+    if (!qa || LD32(qa+32)!=15 || LD32(qa+36)!=14 || row>=15 || col>=14) return 0;
+    const uint64_t data = qa + 16 + (int32_t)LD32(qa+16);
+    *choice = LD32(save + 0xc95c);
+    return LD32(data + (row*14+col)*44);
 }
 
 void f_70000e2820(Cpu *c) {
@@ -3522,6 +3541,21 @@ L_70000e2af0:;
     { uint64_t ea = x19 + 0x70ull; uint64_t v = LD32(ea); x9 = (uint64_t)(v); }
     { uint64_t ea = x19 + 112; ST32(ea, (uint32_t)x8); ST32(ea + 4, (uint32_t)x9); }
 L_70000e2b18:;
+    /* The authored delay has elapsed. Keep native comparison tabs and their
+       built-in results. Mode 3 and its Online board require a fresh tally. */
+    {
+        unsigned choice = 0;
+        int percent = catherine_poll_result(confessional_question(c, &choice), catherine_text_language_index());
+        if (percent >= 0 && percent <= 100) {
+            /* First draw uses the active pair, tab changes read the saved pair. */
+            ST32(x19 + 0x30988ull, (uint32_t)percent);
+            ST32(x19 + 0x3098cull, 100u);
+            ST32(x19 + 0x30994ull, (uint32_t)percent);
+            ST32(x19 + 0x30998ull, 100u);
+            ST32(x19 + 0x309b0ull, 3u);
+            ST8(x19 + 0x309a9ull, 1u);
+        }
+    }
     x8 = (uint32_t)(0x9a0ull);
     x8 = (uint32_t)((x8 & 0xffffffff0000ffffull) | 0x30000ull);
     { uint64_t ea = x19 + x8; ST32(ea, 0u); }
@@ -3932,6 +3966,9 @@ void f_70000e30a0(Cpu *c) {
 
 void f_70000e30b0(Cpu *c) {
     FN_ENTER(0x70000e30b0ull);
+    unsigned choice = 0;
+    unsigned question = confessional_question(c, &choice);
+    catherine_poll_begin(question, choice, catherine_text_language_index());
     uint64_t x0 = c->x[0], x8 = c->x[8], x9 = c->x[9], x19 = c->x[19], x21 = c->x[21], sp_ = c->sp;
     sp_ = (uint64_t)(sp_ - 0x50ull);
     { uint64_t ea = sp_ + 0x20ull; ST64(ea, x21); }

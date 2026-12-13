@@ -93,6 +93,15 @@ static class UpdaterTests {
 
  static int Main(string[] args){
   string root=Path.GetFullPath(args[0]);Directory.CreateDirectory(root);
+  string ini=Path.Combine(root,"catherine-settings.ini");
+  File.WriteAllText(ini,"[Catherine]\r\nFps=73\r\n");
+  Assert(GameUpdater.SkippedVersion(ini)=="","unexpected skip");
+  GameUpdater.SkippedVersion(ini,"v2.0.1");
+  Assert(GameUpdater.SkippedVersion(ini)=="v2.0.1","lost skip");
+  GameUpdater.SkippedVersion(ini,"v2.0.2");
+  Assert(File.ReadAllText(ini)=="[Catherine]\r\nFps=73\r\n[Updater]\r\nSkippedVersion=v2.0.2\r\n","INI not preserved");
+  Assert(GameUpdater.FormatNotes("## Changes\r\n- **Fixed** [setup](https://example.org)\n<img src=\"art\">")=="Changes\n\u2022 Fixed setup","Markdown cleanup");
+  Assert(GameUpdater.FormatNotes(null).Length>0&&GameUpdater.FormatNotes(new string('a',20000)).Length<11000,"notes bounds");
   Assert(!GameUpdater.Newer("v1.2.2","1.2.2")&&!GameUpdater.Newer("v1.2","1.2.0"),"equal versions");
   Assert(GameUpdater.Newer("v1.2.3","1.2.2")&&!GameUpdater.Newer("v1.2.2","1.3.0"),"upgrade only");
   Assert(!GameUpdater.Newer("v1.4-beta","1.2.2")&&!GameUpdater.Newer("v1.4","1.3-beta"),"stable only");

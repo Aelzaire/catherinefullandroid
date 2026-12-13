@@ -27,7 +27,7 @@ static int catherine_classic_font_supports(unsigned codepoint){
 }
 static void catherine_classic_font_register(uint64_t owner){
     const int language=catherine_text_language_index();
-    if(!owner||((language>=5&&language!=8)&&!asset_pak_russian_available()))return;
+    if(!owner||(language>=5&&language!=8))return;
     for(unsigned i=0;i<16;++i)if(catherine_classic_font_owners[i].owner==owner)return;
     for(unsigned i=0;i<16;++i)if(!catherine_classic_font_owners[i].owner){
         catherine_classic_font_owners[i].owner=owner;
@@ -68,7 +68,9 @@ static void catherine_classic_font_sync(Cpu* c){
 // Alternate rasterizers borrow it from the retained first provider.
 static const void* catherine_classic_font_source(uint64_t original,unsigned fallback){
     static void* originals[2];
-    if(asset_pak_russian_available()){
+    // The live-switch cache sizes single SFNT faces. Regional builds use
+    // font collections (ttcf) and restart when switching to or from Russian.
+    if(asset_pak_russian_available() && !catherine_russian_language_restart()){
         if(original&&!originals[fallback?1:0]){
             const unsigned char* bytes=(const unsigned char*)(uintptr_t)original;
             unsigned tables=((unsigned)bytes[4]<<8)|bytes[5],length=12+16*tables;

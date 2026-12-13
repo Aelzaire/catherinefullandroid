@@ -15,17 +15,18 @@ struct Scenario {
 struct Session { std::atomic<bool> cancelled{false}; };
 static Scenario scenario;
 static std::atomic<ULONGLONG> started{0};
-static int applies;
+static int applies, skips;
 extern "C" void* catherine_setup_create(const wchar_t*, const wchar_t*,
     void (*)(void*,const wchar_t*,const wchar_t*,double),void*) { return new Session; }
 extern "C" void catherine_setup_destroy(void* s) { delete static_cast<Session*>(s); }
 extern "C" void catherine_setup_cancel(void* s) { static_cast<Session*>(s)->cancelled = true; }
 extern "C" wchar_t* catherine_setup_text(void*, int field, int) {
-    const wchar_t* text = field == 6 ? L"v1.3.4" : field == 0 ? L"GitHub is unavailable (test)." : L"";
+    const wchar_t* text = field == 7 ? L"Changes\r\nImproved setup" : field == 6 ? L"v1.3.4" : field == 0 ? L"GitHub is unavailable (test)." : L"";
     size_t bytes = (wcslen(text)+1)*sizeof(wchar_t);
     auto* copy = static_cast<wchar_t*>(CoTaskMemAlloc(bytes)); memcpy(copy,text,bytes); return copy;
 }
 extern "C" int catherine_setup_operation(void* s, int op, const wchar_t*) {
+    if (op == 11) { ++skips; return 0; }
     if (op == 9) { ++applies; return 0; }
     started = GetTickCount64();
     while (GetTickCount64()-started < scenario.delay) {
@@ -66,6 +67,13 @@ static void CALLBACK Observe(HWND,UINT,UINT_PTR timer,DWORD) {
         if (w.page == 6) {
             Check(!skipped && visible && !w.busy,"late or invisible update offer");
             Check(w.stage.find(L"v1.3.4") != std::wstring::npos,"offer lost release version");
+            wchar_t label[128];
+            GetWindowTextW(w.action,label,128);Check(!wcscmp(label,L"Yes"),"missing Yes");
+            GetWindowTextW(w.back,label,128);Check(!wcscmp(label,L"Skip"),"missing Skip");
+            RECT yes,skip;GetWindowRect(w.action,&yes);GetWindowRect(w.back,&skip);
+            Check(yes.right<skip.left,"wrong button order");
+            GetWindowTextW(w.problems,label,128);
+            Check(IsWindowVisible(w.problems)&&!wcscmp(label,L"Changes\r\nImproved setup"),"missing notes");
             offer = true;
             SendMessageW(w.hwnd,WM_COMMAND,scenario.accept?400:401,0);
         }
@@ -97,7 +105,7 @@ int main(int argc,char** argv) {
     int index=0;
     for (auto test : cases) {
         if(argc>1 && index++!=atoi(argv[1])) continue;
-        scenario=test;started=0;applies=0;passed=true;checking=offer=failure=skipped=false;
+        scenario=test;started=0;applies=skips=0;passed=true;checking=offer=failure=skipped=false;
         first_visible=error_visible=0;
         Window window(L".",L"assets.pak");window.updater=true;window.current_version=L"1.2.2";active=&window;
         auto timer=SetTimer(nullptr,0,10,Observe);
@@ -108,6 +116,7 @@ int main(int argc,char** argv) {
         try {
             Check(passed,"window assertion failed");
             Check(result == (test.accept?0:3),"wrong launch result");
+            Check(skips == (offer&&!test.accept?1:0),"wrong skip persistence");
             Check(applies == (test.accept?1:0),"update applied without consent");
             if(test.skip) Check(skipped && !offer && !failure && elapsed<1800,"Skip failed to continue promptly");
             else {

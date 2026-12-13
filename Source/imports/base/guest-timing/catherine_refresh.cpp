@@ -23,6 +23,7 @@
 #include "../../../platform/app_version_default.h"
 #include "../../../platform/error_context.h"
 #include "catherine_refresh.h"
+#include "../../../polls/client.h"
 #include "catherine_refresh_policy.h"
 #include "catherine_shadow_quality.h"
 #include "catherine_settings_win.h"
@@ -377,6 +378,7 @@ HostSettings load_settings(const Ini& ini) {
     if (prompts >= 0 && prompts <= 4) settings.button_prompts = prompts;
     settings.fullscreen = boolean(value("Fullscreen"), true);
     settings.exclusive_fullscreen = boolean(value("ExclusiveFullscreen"), false);
+    confessional::enabled.store(boolean(value("OnlinePolls"),true));
     settings.text_language = text_language(ini);
     const int aspect = number("AspectRatio", 0);
     if (aspect >= 0 && aspect <= 3) settings.aspect_ratio = aspect;
@@ -492,6 +494,9 @@ bool write_settings(const std::filesystem::path& path, const HostSettings& value
         << "\n; Values 1-3 override BlackBarUltrawide; fullscreen/maximized windows fit with black bars."
         << "\n; Windowed startup uses 75% of display width, with height from this ratio (Auto uses display)."
         << "\nAspectRatio=" << value.aspect_ratio
+        << "\n; OnlinePolls sends the confessional question number, answer and language to the community poll service."
+        << "\n; Set false for offline results only. Restart after editing."
+        << "\nOnlinePolls=" << (confessional::enabled.load() ? "true" : "false")
         << "\n; TextLanguage: Western=en (default), fr, de, it, es; Asian=zh-TW (Traditional Chinese, default), ko (Korean)."
         << "\n; Japanese profiles keep Japanese text. Each profile uses only its own installed language resources."
         << "\n; Save Settings applies Western text languages. Russian on Japanese/Asian installs requires a restart. VoiceLanguage is separate."
@@ -561,6 +566,9 @@ bool write_settings(const std::filesystem::path& path, const HostSettings& value
         for (unsigned i = 0; i < std::size(pad_buttons); ++i)
             out << actions[i] << '=' << pad_buttons[(profile.bindings >> (i * 4)) & 15] << '\n';
     }
+    // The updater can record a skip before settings are initialized.
+    auto skipped = field(read_ini(path), "Updater", "SkippedVersion");
+    if (!skipped.empty()) out << "\n[Updater]\nSkippedVersion=" << skipped << '\n';
     const auto content = out.str();
 #ifdef _WIN32
     const auto length = static_cast<DWORD>(content.size());

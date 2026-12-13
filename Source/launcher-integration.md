@@ -13,6 +13,10 @@ Automated setup accepts files, rather than extracted folders:
 - Update: an optional Western 1.01 NSP. Japanese and Chinese/Korean installations
   completely ignore an update path without opening it.
 
+In RecompLauncher, the optional Russian translation appears under Add-ons.
+Select the standalone Russian.pak from the release. The launcher places it
+beside the executable. No extra game arguments or asset rebuild are required.
+
 Both launchers invoke the same game executable with these paths:
 
 ```text

@@ -39,6 +39,7 @@
 #include "C:/catherine/recomp/Source/native-renderer/fullscreen_exclusive.h"
 
 #include <nx/game.h>
+#include "C:/catherine/recomp/Source/platform/performance_report.h"
 
 namespace cmdthread86 { bool installed(); }  // perf 2026-11-22
 namespace nx::nvn {
@@ -203,7 +204,13 @@ bool init() {
             props.driverVersion>>22,(props.driverVersion>>14)&255,(props.driverVersion>>6)&255,props.driverVersion&63);
     }
     catherine_error_gpu(diagnostic_gpu);
+    std::snprintf(catherine::profile::device,sizeof catherine::profile::device,"%s",diagnostic_gpu);
+    catherine::profile::driver_info[0]=0;
     p_vkGetPhysicalDeviceMemoryProperties(g_physical, &g_memory);
+    catherine::profile::local_heap=0;
+    for(uint32_t i=0;i<g_memory.memoryHeapCount;++i)
+        if(g_memory.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            catherine::profile::local_heap+=g_memory.memoryHeaps[i].size;
     if (props.apiVersion < VK_API_VERSION_1_3) {
         CATHERINE_ERROR("Renderer", "GPU %s lacks required Vulkan 1.3; trying another adapter", props.deviceName);
         return false;
@@ -239,6 +246,7 @@ bool init() {
             get_properties(g_physical,&properties);
             char complete[2048];std::snprintf(complete,sizeof complete,"%s; driver %s; %s",diagnostic_gpu,driver.driverName,driver.driverInfo);
             catherine_error_gpu(complete);
+            std::snprintf(catherine::profile::driver_info,sizeof catherine::profile::driver_info,"%s %s",driver.driverName,driver.driverInfo);
         }
     }
     if (!has_extension(dext,VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
@@ -736,6 +744,10 @@ bool begin(bool replay = false) {
 struct Timing {
     uint64_t submits = 0, replay_ns = 0, encode_ns = 0, fence_ns = 0, submit_ns = 0, present_ns = 0, upload_bytes = 0;
 } g_timing;
+static catherine::profile::Counters profile_counters() {
+    const auto& t=g_timing;
+    return {t.replay_ns,t.encode_ns,t.fence_ns,t.present_ns,t.upload_bytes,t.submits};
+}
 
 void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
     replay::written_wait_async_skin_jobs(); // synchronous submits/presents/debug submissions
@@ -781,6 +793,9 @@ void log_timing(uint64_t frames) {
         double(t.upload_bytes) / 1e6 / double(frames));
     frame_log(frames);
     creation_log(frames);  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
+    // Rebase the previous sample across the log counter reset (unsigned deltas).
+    auto& previous=catherine::profile::recorder.previous;
+    previous=previous-profile_counters();
     g_timing = {};
 }
 
@@ -980,6 +995,9 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         }
     }
     PresentTimer timer;
+    const int profiling=catherine::profile::state.load(std::memory_order_relaxed);
+    if(profiling>=catherine::profile::Start && profiling<=catherine::profile::Stop)
+        catherine::profile::recorder.sample(timer.t0,profile_counters(),profiling);
     drain_objects();  // under the GPU lock, as in gpu_submit
     if (!init()) return;
     if (!async_gpu() || pipelined()) free_retired_images(async_gpu() ? frame_completed() : UINT64_MAX);

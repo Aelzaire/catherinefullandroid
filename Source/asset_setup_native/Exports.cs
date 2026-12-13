@@ -32,7 +32,7 @@ static unsafe class NativeExports
  [UnmanagedCallersOnly(EntryPoint="catherine_setup_text")]
  public static nint ReadText(nint handle,int field,int index)
  {
-  try{var s=Get(handle);string value=field switch{0=>s.Error,1=>s.Container?.Profile?.Locale??"",2=>KeyFileNames.Primary,3=>s.Search?.Candidates[index].Folder??"",4=>s.Search?.Candidates[index].ToString()??"",5=>s.Container==null?"":s.Container.Ready?"ready":"keys",6=>s.Updater?.Version??"",_=>""};return Marshal.StringToCoTaskMemUni(value);}catch{return 0;}
+  try{var s=Get(handle);string value=field switch{0=>s.Error,1=>s.Container?.Profile?.Locale??"",2=>KeyFileNames.Primary,3=>s.Search?.Candidates[index].Folder??"",4=>s.Search?.Candidates[index].ToString()??"",5=>s.Container==null?"":s.Container.Ready?"ready":"keys",6=>s.Updater?.Version??"",7=>s.Updater?.Notes.ReplaceLineEndings("\r\n")??"",_=>""};return Marshal.StringToCoTaskMemUni(value);}catch{return 0;}
  }
  [UnmanagedCallersOnly(EntryPoint="catherine_setup_operation")]
  public static int Operation(nint handle,int operation,char* argument)
@@ -78,6 +78,9 @@ static unsafe class NativeExports
      return s.Updater.Check(path,Environment.GetEnvironmentVariable("CATHERINE_UPDATER_TEST_RELEASE"))?1:0;
     case 10:
      using(var cleanup=new GameUpdater(s.Root,Environment.ProcessPath!,s.Report,token))cleanup.Cleanup();break;
+    case 11:
+     if(s.Updater==null)throw new IOException("Check for updates first.");
+     s.Updater.SkipVersion();break;
     case 9:
      if(s.Updater==null)throw new IOException("Check for updates first.");
      s.Updater.DownloadAndApply();break;

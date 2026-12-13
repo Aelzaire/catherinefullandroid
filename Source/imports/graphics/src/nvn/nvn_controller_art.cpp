@@ -2,6 +2,7 @@
 // All state is protected by the renderer's GPU mutex, like texture upload state.
 #include "nvn_controller_art.h"
 #include "pc_localization.h"
+#include "poll_badge.h"
 #include "controller_art_raster.h"
 #include "controller_asset_images.h"
 #include "controller_prompt_policy.h"
@@ -40,6 +41,8 @@ struct Stored {
     GpuImage hd;
     uint64_t hd_version = 0;
     bool hd_failed = false;
+    int badge_language = -1;
+    bool badge_loaded = false;
 };
 std::array<Stored, std::size(identities)> stored;
 struct Configuration {
@@ -247,6 +250,10 @@ const HdLayout& hd_layout(unsigned index,bool keyboard) {
         result.edits.push_back({keyboard?20u:0u,360,604,40,40});
     if(id.kind==18){result.width=id.w*2;result.height=id.h*2;return result;}
     result.height+=unsigned((result.edits.size()+result.columns-1)/result.columns)*hd_cell;
+    if(id.kind==13) {
+        result.width=poll_badge::width+2*hd_pad;
+        result.height+=poll_badge::height+2*hd_pad;
+    }
     return result;
 }
 Patch hd_slot(const HdLayout& layout,unsigned i,unsigned base_height) {
@@ -279,6 +286,23 @@ void prompt_glyph(controller_art::Canvas& canvas,const Configuration& config,con
     }
 }
 bool hd_supported(unsigned index){return identities[index].kind>=5&&!hd_layout(index,false).edits.empty();}
+constexpr int poll_region = -3;
+bool needs_badge(unsigned index) {
+    if(identities[index].kind!=13)return false;
+    int lang=poll_badge::low_sample_language.load();
+    return lang>=0 && stored[index].badge_language!=lang;
+}
+bool load_badge(controller_art::Canvas& canvas,int lang) {
+    if(unsigned(lang)>=std::size(poll_badge::files))return false;
+    const auto path=supplied_art::root()/"Polls"/poll_badge::files[lang];
+    std::ifstream in(path,std::ios::binary|std::ios::ate);
+    constexpr int stride=poll_badge::width*4;
+    if(!in || in.tellg()!=stride*poll_badge::height)return false;
+    in.seekg(0);
+    for(unsigned y=canvas.h-hd_pad-poll_badge::height;y<canvas.h-hd_pad;++y)
+        if(!in.read(reinterpret_cast<char*>(&canvas.pixels[(size_t(y)*canvas.w+hd_pad)*4]),stride))return false;
+    return true;
+}
 controller_art::Canvas hd_canvas(unsigned index,const Configuration& config) {
     const auto& id=identities[index];const auto& state=stored[index];
     const auto& layout=hd_layout(index,config.keyboard);
@@ -295,7 +319,16 @@ controller_art::Canvas hd_canvas(unsigned index,const Configuration& config) {
 
     // Use the existing replacement as the base so composite HUD sprites and
     // fixed direction arrows keep their established appearance as well.
-    bc_decode(0x44,state.replacement.data(),id.w,id.h,1,canvas.pixels.data());
+    if(id.kind==13) {
+        controller_art::Canvas base(id.w,id.h);
+        bc_decode(0x44,state.replacement.data(),id.w,id.h,1,base.pixels.data());
+        for(unsigned y=0;y<id.h;++y)
+            std::memcpy(&canvas.pixels[size_t(y)*canvas.w*4],&base.pixels[size_t(y)*id.w*4],id.w*4);
+        int lang=poll_badge::low_sample_language.load();
+        if(lang<0)lang=catherine_text_language_index();
+        stored[index].badge_language=lang;
+        stored[index].badge_loaded=load_badge(canvas,lang);
+    } else bc_decode(0x44,state.replacement.data(),id.w,id.h,1,canvas.pixels.data());
     for(unsigned i=0;i<layout.edits.size();++i) {
         const auto& p=layout.edits[i];const auto cell=hd_slot(layout,i,id.h);
         prompt_glyph(canvas,config,p,cell.x,cell.y,cell.w,cell.h);
@@ -336,9 +369,10 @@ bool make_hd_image(Stored& state,VkFormat original_format,const HdLayout& layout
     return true;
 }
 void refresh_hd(VkCommandBuffer cb,unsigned index,VkFormat format) {
-    auto& state=stored[index];if(state.hd_failed||state.hd_version==state.version)return;
+    auto& state=stored[index];if(state.hd_failed||(state.hd_version==state.version&&!needs_badge(index)))return;
     const auto& layout=hd_layout(index,configuration().keyboard);
     if(!make_hd_image(state,format,layout))return;
+    state.hd_version=0;
     auto canvas=hd_canvas(index,configuration());auto staging=upload(canvas.pixels.data(),canvas.pixels.size(),16);
     if(!staging.ptr)return;
     transition(cb,state.hd,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -578,6 +612,10 @@ int controller_art_hd_region(const GpuImage& image,float u0,float v0,float u1,fl
     const auto& layout=hd_layout(index,configuration().keyboard);
     const float x0=std::min(u0,u1)*id.w,y0=std::min(v0,v1)*id.h;
     const float x1=std::max(u0,u1)*id.w,y1=std::max(v0,v1)*id.h;
+    // Native Offline is (1,529,330,118). Leave the adjacent Online sprite untouched.
+    if(id.kind==13 && poll_badge::low_sample_language.load()>=0 &&
+       x0>=-2 && x1<=334 && y0>=526 && y1<=650 && x1-x0>=132 && y1-y0>=47)
+        return poll_region;
     for(unsigned i=0;i<layout.edits.size();++i) {
         const auto& p=layout.edits[i];
         if(x0>=p.x-3&&x1<=p.x+p.w+3&&y0>=p.y-3&&y1<=p.y+p.h+3&&
@@ -590,6 +628,17 @@ bool controller_art_hd_uv(const GpuImage& image,float& u,float& v,int region) {
     const unsigned index=image.controller_art_id-1;const auto& id=identities[index];
     if(id.kind==18)return true;
     const auto& layout=hd_layout(index,configuration().keyboard);const float x=u*id.w,y=v*id.h;
+    if(region==poll_region && id.kind==13) {
+        if(stored[index].badge_loaded) {
+            u=(hd_pad+(x-1.f)*4.f)/layout.width;
+            v=(layout.height-hd_pad-poll_badge::height+(y-529.f)*4.f)/layout.height;
+        } else {
+            // Missing optional artwork must not misreport a successful connection.
+            u=x/layout.width;
+            v=(y+120.f)/layout.height;
+        }
+        return true;
+    }
     if(region==-2)for(unsigned i=0;i<layout.edits.size();++i) {
         const auto& p=layout.edits[i];if(x>=p.x-.1f&&x<=p.x+p.w+.1f&&y>=p.y-.1f&&y<=p.y+p.h+.1f){region=int(i);break;}
     }
@@ -598,7 +647,7 @@ bool controller_art_hd_uv(const GpuImage& image,float& u,float& v,int region) {
         const auto cell=hd_slot(layout,unsigned(region),id.h);
         u=(cell.x+(x-p.x)*cell.w/p.w)/layout.width;
         v=(cell.y+(y-p.y)*cell.h/p.h)/layout.height;
-    }else v*=float(id.h)/layout.height;
+    }else {u*=float(id.w)/layout.width;v*=float(id.h)/layout.height;}
     return true;
 }
 bool controller_art_changed(const GpuImage &image) {
@@ -606,7 +655,7 @@ bool controller_art_changed(const GpuImage &image) {
         return !image.rendered && !image.storage && image.controller_art_version!=uint64_t(catherine_text_language_index())+1;
     const bool hd_pending=image.controller_art_id && image.controller_art_id<=std::size(identities) &&
         hd_supported(image.controller_art_id-1) && !stored[image.controller_art_id-1].hd_failed &&
-        stored[image.controller_art_id-1].hd_version!=image.controller_art_version;
+        (stored[image.controller_art_id-1].hd_version!=image.controller_art_version || needs_badge(image.controller_art_id-1));
     return image.controller_art_id && !image.rendered && !image.storage &&
            (image.controller_art_version != configuration().version || hd_pending);
 }

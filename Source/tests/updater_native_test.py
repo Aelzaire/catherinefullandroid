@@ -42,8 +42,10 @@ if a.driver:
       if text.value!='Yes':u.PostMessageW(w['hwnd'],0x10,0,0);closed=True;break
     if closed:break
     time.sleep(.05)
-   assert closed,('Normal setup did not continue after No',process.poll(),windows())
+   assert closed,('Normal setup did not continue after Skip',process.poll(),windows())
    assert process.wait(timeout=15)==0
+   settings=(a.out/'catherine-settings.ini').read_bytes()
+   assert b'SkippedVersion=v1.2.2' in settings and b'TextLanguage=en' in settings
    process=subprocess.Popen([str(exe)],cwd=a.out,env=env,stdout=log,stderr=subprocess.STDOUT);processes.append(psutil.Process(process.pid))
    deadline=time.monotonic()+30;hwnd=None
    while time.monotonic()<deadline:

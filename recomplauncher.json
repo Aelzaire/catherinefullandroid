@@ -33,6 +33,19 @@
       ]
     },
     {
+      "id": "russian",
+      "role": "dlc",
+      "optional": true,
+      "label": "Russian translation (Russian.pak from the GitHub release, all regions)",
+      "destination": "Russian.pak",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": ["pak"]
+        }
+      ]
+    },
+    {
       "id": "keys",
       "label": "Your console's game keys (.keys)",
       "role": "key",

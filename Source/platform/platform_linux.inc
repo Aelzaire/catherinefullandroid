@@ -1,4 +1,5 @@
 #include "C:/catherine/recomp/Source/platform/screenshot.h"
+#include "C:/catherine/recomp/Source/platform/performance_control.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -172,6 +173,8 @@ void update_window_title(uint64_t now) {
     char title[320];
     std::snprintf(title,sizeof title,"%s%s%s  -  %.1f FPS  -  Cap %s  -  %s %s%s",nx::game::kInfo.title,
                   area.empty()?"":"  -  ",area.c_str(),fps,cap.c_str(),cpu_mode,version,voice.c_str());
+    if(const auto* message=catherine::profile::status();*message)
+        SDL_strlcat(title,(std::string(" - ")+message).c_str(),sizeof title);
     SDL_SetWindowTitle(window,title);
 }
 
@@ -631,6 +634,7 @@ extern "C" int catherine_linux_run(int (*guest)()) {
             if (event.type==SDL_KEYUP) keys[event.key.keysym.scancode]=false;
             if (event.type==SDL_KEYDOWN && !consumed) {
                 const auto sym=event.key.keysym.sym;
+                if(sym==SDLK_F7){if(!event.key.repeat)catherine::profile::toggle();continue;}
                 if(sym==SDLK_F12){if(!event.key.repeat)catherine::screenshot::request();}
                 else if (sym==SDLK_F9 || sym==SDLK_F10) {
                     if (event.key.repeat) continue;

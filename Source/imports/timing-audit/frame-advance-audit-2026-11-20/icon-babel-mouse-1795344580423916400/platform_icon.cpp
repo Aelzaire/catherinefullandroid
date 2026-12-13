@@ -1,4 +1,5 @@
 #include "C:/catherine/recomp/Source/platform/screenshot.h"
+#include "C:/catherine/recomp/Source/platform/performance_control.h"
 #ifdef _WIN32
 #include "perf_background.h"
 // Windows host: memory, threads, time, files, the game window (F11 / Alt+Enter fullscreen), gamepad + keyboard,
@@ -257,6 +258,8 @@ static void update_window_fps(HWND window) {
 #else
     swprintf_s(caption, L"%ls%ls  -  %.1f FPS  -  F11: fullscreen  -  %ls %ls%ls", widen(nx::game::kInfo.title).c_str(), location.c_str(), fps,cpu_mode,version,voice.c_str());
 #endif
+    if(const auto* message=catherine::profile::status();*message)
+        wcsncat_s(caption,(L" - "+widen(message)).c_str(),_TRUNCATE);
     SetWindowTextW(window, caption);
 }
 
@@ -992,6 +995,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if(first_press)keyboard_activity(unsigned(w));
 #endif
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
+            if(w==VK_F7){if(first_press)catherine::profile::toggle();return 0;}
             if(w==VK_F12){if(first_press)catherine::screenshot::request();return 0;}
             if (w == VK_F9 || w == VK_F10) {
                 if (first_press) step_window_fps(w == VK_F10 ? 1 : -1);

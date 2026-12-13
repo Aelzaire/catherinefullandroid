@@ -1,6 +1,6 @@
 # Catherine: Full Body PC Port
 
-The main branch contains the **2.0 source**, with native gameplay movement, animation and cameras, expanded installation options, and bundled Russian language support.
+The main branch contains the **2.0 source**, with native gameplay movement, animation and cameras, expanded installation options, and optional Russian language support.
 
 Based on the Switch version of the game.
 
@@ -57,7 +57,7 @@ Windows setup accepts a base-game NSP or XCI using keys supplied by you, or an a
 | Western (North America / Europe) | 1.0 base game + optional 1.0.1 update | 
 | Japanese | 1.0 base game only | 
 | Chinese / Korean | 1.0 base game only | 
-| Russian translation (included) | The bundled `Russian.pak` adds Russian to any supported region. Existing merged Russian asset packages also remain supported. |
+| Russian translation (optional) | The separate `Russian.pak` adds Russian to any supported region. Existing merged Russian asset packages also remain supported. |
 
 Example layout for the game:
 
@@ -77,9 +77,9 @@ For decrypted-folder installation, select `ExtractedGame`. Files such as extract
 
 ### Russian language
 
-Windows and Linux downloads include the runtime-ready `Russian.pak` beside the executable. Select Russian under Text Language and save settings to use it. It works with Western 1.0, Western 1.01, Japanese and Chinese/Korean assets. The original languages and `assets.pak` are retained, and bundling the pack does not change your selected language. On Japanese and Chinese/Korean installations, switching to or from Russian takes effect after restarting the game; a translated note appears in the language menu. Western language switches keep their live behavior.
+Starting with 2.0.2, download `Russian.pak` separately from the GitHub release. In RecompLauncher Easy Setup, choose it under **Add-ons**. For manual installation on Windows or Linux, place it beside the game executable. Keep the file as downloaded. Select Russian under Text Language and save settings to use it. It works with Western 1.0, Western 1.01, Japanese and Chinese/Korean assets. The original languages and `assets.pak` are retained, and installing the pack does not change your selected language. On Japanese and Chinese/Korean installations, switching to or from Russian takes effect after restarting the game; a translated note appears in the language menu. Western language switches keep their live behavior.
 
-The source copy of `Russian.pak` uses Git LFS. Install Git LFS and run `git lfs pull` before packaging a source checkout. The pack is translation data, not a standalone game; users still supply their original game files.
+The source copy of `Russian.pak` uses Git LFS. Install Git LFS and run `git lfs pull` to fetch the optional translation from a source checkout. The pack is translation data, not a standalone game; users still supply their original game files.
 
 ### Game updates
 
@@ -98,6 +98,12 @@ Linux setup also needs SPIRV-Tools and either KDialog or Zenity. See the [Window
 Release packaging includes `recomplauncher.json` for [Recomp Launcher](https://recomplauncher.com)
 and compatible [Quiver Launcher](https://quiverlauncher.com) versions. Recomp Launcher runs setup without a separate setup window. 
 Quiver reads the same launch/settings profile. Automated setup passes the base-game and keys paths, plus an optional Western update NSP, to the main executable. The converter streams directly into assets.pak and prepares shaders behind the scenes.
+
+## Reporting low FPS
+
+Press **F7** when the game slows down. Keep playing for 15 seconds, or press F7 again to finish early. Each capture creates a separate text report in the **Performance** folder beside your save file. With RecompLauncher, look in **recompdata/Performance**.
+
+Send the latest report with your bug report and mention what you were doing. It includes frame timings, game settings, hardware and driver information. The game does not upload it automatically.
 
 ## Compile from source
 

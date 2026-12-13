@@ -77,8 +77,10 @@ jobs:
         run: python Source/tests/dev_checkpoint_package_check.py
       - name: Check workspace path relocation
         run: python Source/tests/build_workspace_test.py
-      - name: Check bundled Russian package layout
-        run: python Source/tests/bundled_russian_package_test.py
+      - name: Check optional Russian package layout
+        run: python Source/tests/optional_russian_package_test.py
+      - name: Validate standalone Russian translation
+        run: python -c "from Source.tools.release_package_layout import validate_russian_pack; validate_russian_pack('Source/resources/Russian.pak')"
       - name: Build
         env:
           CATHERINE_REQUIRE_BUNDLED_FFMPEG: "1"
@@ -129,6 +131,14 @@ jobs:
           name: Catherine-${{ matrix.artifact }}
           path: Build/release/*
           if-no-files-found: error
+      - name: Upload optional Russian translation once
+        if: matrix.platform == 'Windows' || inputs.platform == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Catherine-Russian
+          path: Source/resources/Russian.pak
+          if-no-files-found: error
+          compression-level: 0
       - name: Upload build logs
         if: failure()
         uses: actions/upload-artifact@v4

@@ -23,6 +23,7 @@
 #include "platform.h"
 #include "dev_overlay_raster.h"
 #include "C:/catherine/recomp/Source/platform/fps_counter_raster.h"
+#include "C:/catherine/recomp/Source/platform/profile_raster.h"
 #include "catherine_refresh.h"
 
 namespace nx::nvn {
@@ -136,13 +137,16 @@ GpuImage* overlay_texture(VkCommandBuffer cb){
 
 GpuImage fps_ui_image;
 uint64_t fps_ui_uploaded=UINT64_MAX;
-GpuImage* fps_texture(VkCommandBuffer cb){
-    if(!fps_ui_image.image){
-        auto& img=fps_ui_image;
+GpuImage profile_image;
+uint64_t profile_uploaded=UINT64_MAX;
+GpuImage* hud_texture(VkCommandBuffer cb,GpuImage& image,uint64_t& uploaded,
+                      unsigned width,unsigned height,const std::vector<unsigned char>& pixels,uint64_t version){
+    if(!image.image){
+        auto& img=image;
         VkDevice d=vk_device();
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ci.imageType=VK_IMAGE_TYPE_2D;ci.format=VK_FORMAT_R8G8B8A8_UNORM;
-        ci.extent={fps_counter_raster::width,fps_counter_raster::height,1};
+        ci.extent={width,height,1};
         ci.mipLevels=ci.arrayLayers=1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
         ci.tiling=VK_IMAGE_TILING_OPTIMAL;ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         if(p_vkCreateImage(d,&ci,nullptr,&img.image)!=VK_SUCCESS)return nullptr;
@@ -159,19 +163,19 @@ GpuImage* fps_texture(VkCommandBuffer cb){
             p_vkDestroyImage(d,img.image,nullptr);p_vkFreeMemory(d,img.memory,nullptr);img={};return nullptr;
         }
     }
-    if(fps_ui_uploaded!=fps_counter_raster::version){
-        constexpr size_t bytes=size_t(fps_counter_raster::width)*fps_counter_raster::height*4;
+    if(uploaded!=version){
+        const size_t bytes=size_t(width)*height*4;
         Upload upload=staging_alloc(bytes);if(!upload.ptr)return nullptr;
-        if(fps_counter_raster::pixels.empty())std::memset(upload.ptr,0,bytes);
-        else std::memcpy(upload.ptr,fps_counter_raster::pixels.data(),bytes);
-        transition(cb,fps_ui_image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        if(pixels.empty())std::memset(upload.ptr,0,bytes);
+        else std::memcpy(upload.ptr,pixels.data(),bytes);
+        transition(cb,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy copy{};copy.bufferOffset=upload.offset;
-        copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={fps_ui_image.width,fps_ui_image.height,1};
-        p_vkCmdCopyBufferToImage(cb,upload.buffer,fps_ui_image.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
-        transition(cb,fps_ui_image,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        fps_ui_uploaded=fps_counter_raster::version;
+        copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={image.width,image.height,1};
+        p_vkCmdCopyBufferToImage(cb,upload.buffer,image.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+        transition(cb,image,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        uploaded=version;
     }
-    return &fps_ui_image;
+    return &image;
 }
 
 VkShaderModule module(const uint32_t* code, size_t bytes) {
@@ -296,7 +300,7 @@ bool present_pass_wanted() {
     }();
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     // Runtime selection: Off and MSAA keep the original blit; FXAA draws once.
-    return dev_overlay_raster::refresh() || catherine::requested_fps_counter()!=0 || on || catherine::requested_post_anti_aliasing()!=0 ||
+    return dev_overlay_raster::refresh() || catherine::profile::visible_state()!=catherine::profile::Idle || catherine::requested_fps_counter()!=0 || on || catherine::requested_post_anti_aliasing()!=0 ||
            catherine_black_bar_ultrawide_enabled() || catherine_forced_aspect_ratio()>0;
 #else
     return on;
@@ -356,8 +360,11 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     if (!present_pass_wanted() || g.failed || !g.pipeline || !src.width || !src.height || index >= g.framebuffers.size() || !src.view || src.levels != 1 || src.layers != 1 ||
         src.view_type != VK_IMAGE_VIEW_TYPE_2D || !(src.aspect & VK_IMAGE_ASPECT_COLOR_BIT))
         return false;
-    GpuImage* menu=overlay_texture(cb);
-    GpuImage* counter=fps_counter_raster::refresh()?fps_texture(cb):nullptr;
+    const bool notice=!catherine_dev_overlay_visible() && profile_raster::refresh();
+    GpuImage* menu=notice?hud_texture(cb,profile_image,profile_uploaded,profile_raster::width,
+        profile_raster::height,profile_raster::pixels,profile_raster::version):overlay_texture(cb);
+    GpuImage* counter=fps_counter_raster::refresh()?hud_texture(cb,fps_ui_image,fps_ui_uploaded,
+        fps_counter_raster::width,fps_counter_raster::height,fps_counter_raster::pixels,fps_counter_raster::version):nullptr;
     GpuImage* filtered=&src;
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     if(catherine::requested_post_anti_aliasing()==2)
@@ -395,7 +402,11 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
         p.fps_uv[0]=float(fps_counter_raster::used_width)/fps_counter_raster::width;
         p.fps_uv[1]=float(fps_counter_raster::used_height)/fps_counter_raster::height;
     }
-    p.aa[3]=menu&&catherine_dev_overlay_visible()?1.0f:0.0f;
+    if(notice && menu){
+        float aspect=float(g.extent.width)/float(g.extent.height);
+        p.fps_uv[2]=std::min(0.96f,profile_raster::width/(1080.f*aspect));
+        p.fps_uv[3]=p.fps_uv[2]*aspect*profile_raster::height/profile_raster::width;
+    }else p.aa[3]=menu&&catherine_dev_overlay_visible()?1.0f:0.0f;
     p.aa[0] = 1.0f / float(src.width), p.aa[1] = 1.0f / float(src.height);
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     p.aa[2] = plat::anti_aliasing() == 1 ? 1.0f : 0.0f;

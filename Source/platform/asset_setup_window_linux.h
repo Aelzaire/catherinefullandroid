@@ -10,13 +10,15 @@
 
 // Themed Linux desktop pages, driven by the shared installer backend.
 enum { SETUP_WIDTH = 900, SETUP_HEIGHT = 530 };
-static const SDL_Rect setup_action_button = {710, 455, 150, 42};
-static const SDL_Rect setup_no_button = {540, 455, 150, 42};
+enum { NOTES_VISIBLE = 10 };
 static const char setup_game_prompt[] = "Select your extracted game files. The game version is detected automatically.";
 typedef struct {
     char stage[560], detail[1024];
     int percent, waiting, picker_open, hovered;
     int page, enabled, selection, count;
+    char notes[32768];
+    unsigned short starts[10032];
+    int lines, top, skip_selected;
     char paths[3][4096], note[512], choices[64][4096];
 } CatherineSetupProgress;
 
@@ -36,20 +38,55 @@ static void catherine_setup_text(cairo_t *cr, const char *text, double x, double
                                  cairo_font_weight_t weight) {
     catherine_setup_font(cr, size, weight);cairo_move_to(cr, x, y);cairo_show_text(cr, text);
 }
-static void catherine_setup_wrapped(cairo_t *cr, const char *text, double x, double y, double width) {
-    catherine_setup_font(cr, 14.67, CAIRO_FONT_WEIGHT_NORMAL);
-    for (int line = 0; *text && line < 2; ++line) {
-        char buffer[1024];size_t last_space = 0, count = 0;
-        while (text[count] && text[count] != '\n' && count < sizeof buffer - 5) {
+static size_t setup_line(cairo_t *cr,const char *text,double width,char buffer[1024]) {
+        size_t last_space = 0, count = 0;
+        while (text[count] && text[count] != '\n' && count < 1024 - 5) {
             size_t end = count + 1;
             while (text[end] && ((unsigned char)text[end] & 0xc0) == 0x80) ++end;
-            if (end >= sizeof buffer) break;
+            if (end >= 1024) break;
             memcpy(buffer, text, end);buffer[end] = 0;
             cairo_text_extents_t extents;cairo_text_extents(cr, buffer, &extents);
             if (extents.x_advance > width && count) { if (last_space) count = last_space;break; }
             if (text[count] == ' ') last_space = count;
             count = end;
         }
+        return count;
+}
+static void setup_notes(cairo_t *cr,CatherineSetupProgress *p) {
+    catherine_setup_font(cr,14.67,CAIRO_FONT_WEIGHT_NORMAL);
+    char line[1024];
+    if(!p->lines){
+        const char *at=p->notes;
+        while(*at && p->lines<10031){
+            p->starts[p->lines++]=(unsigned short)(at-p->notes);
+            at+=setup_line(cr,at,778,line);
+            while(*at==' ')++at;
+            if(*at=='\n')++at;
+        }
+        p->starts[p->lines]=(unsigned short)(at-p->notes);
+    }
+    cairo_set_source_rgba(cr,1,1,1,.83);cairo_rectangle(cr,40,198,820,235);cairo_fill(cr);
+    cairo_set_source_rgb(cr,.12,.08,.10);
+    for(int i=0;i<NOTES_VISIBLE && p->top+i<p->lines;i++){
+        int n=p->top+i;
+        const char *start=p->notes+p->starts[n];
+        size_t len=p->starts[n+1]-p->starts[n];
+        while(len&&(start[len-1]==' '||start[len-1]=='\n'))--len;
+        line[0]=0;
+        if(len<sizeof line){memcpy(line,start,len);line[len]=0;}
+        cairo_move_to(cr,54,222+i*21);cairo_show_text(cr,line);
+    }
+    if(p->lines>NOTES_VISIBLE){
+        double height=SDL_max(20.,215.*NOTES_VISIBLE/p->lines);
+        cairo_set_source_rgb(cr,.88,.84,.85);cairo_rectangle(cr,844,208,6,215);cairo_fill(cr);
+        cairo_set_source_rgb(cr,.92,.05,.38);
+        cairo_rectangle(cr,844,208+(215-height)*p->top/(p->lines-NOTES_VISIBLE),6,height);cairo_fill(cr);
+    }
+}
+static void catherine_setup_wrapped(cairo_t *cr, const char *text, double x, double y, double width) {
+    catherine_setup_font(cr, 14.67, CAIRO_FONT_WEIGHT_NORMAL);
+    for (int line = 0; *text && line < 2; ++line) {
+        char buffer[1024];size_t count=setup_line(cr,text,width,buffer);
         if (!count) break;
         memcpy(buffer, text, count);buffer[count] = 0;
         cairo_move_to(cr, x, y + line * 21);cairo_show_text(cr, buffer);
@@ -71,13 +108,13 @@ static void setup_button(cairo_t*cr,const char*label,int x,int y,int w,int activ
     cairo_set_source_rgb(cr,active?0:.6,active?0:.6,active?0:.6);
     catherine_setup_text(cr,label,x+18,y+27,17,CAIRO_FONT_WEIGHT_NORMAL);
 }
-static void catherine_draw_setup(SDL_Window *window,cairo_surface_t* logo,const CatherineSetupProgress*p,int cancelling) {
+static void catherine_draw_setup(SDL_Window *window,cairo_surface_t* logo,CatherineSetupProgress*p,int cancelling) {
     SDL_Surface*target=SDL_GetWindowSurface(window);if(!target)return;
     cairo_surface_t*image=cairo_image_surface_create(CAIRO_FORMAT_RGB24,target->w,target->h);cairo_t*cr=cairo_create(image);
     cairo_scale(cr,target->w/(double)SETUP_WIDTH,target->h/(double)SETUP_HEIGHT);
     cairo_set_source_rgb(cr,.98,.96,.93);cairo_paint(cr);setup_art(cr,setup_paper,0,0,900,530,-1);
     setup_art(cr,logo,44,42,110,80,-1);cairo_set_source_rgb(cr,0,0,0);
-    catherine_setup_text(cr,"Catherine Full Body Setup",190,95,29,CAIRO_FONT_WEIGHT_BOLD);
+    catherine_setup_text(cr,p->page==7?"Catherine Full Body Update":"Catherine Full Body Setup",190,95,29,CAIRO_FONT_WEIGHT_BOLD);
     if(p->page==1&&p->stage[0]&&strcmp(p->stage,"Select your keys and base game:"))cairo_set_source_rgb(cr,.8,0,.1);
     catherine_setup_wrapped(cr,cancelling?"Cancelling setup…":p->page==1&&!p->stage[0]?"Select your keys and base game:":p->stage,40,170,820);
     if(p->page==0) {
@@ -106,7 +143,9 @@ static void catherine_draw_setup(SDL_Window *window,cairo_surface_t* logo,const 
         setup_button(cr,"Back",540,455,150,1);setup_button(cr,"Choose",710,455,150,1);
     }else if(p->page==2||p->waiting==1){setup_button(cr,"Back",540,455,150,1);setup_button(cr,"Open Folder",710,455,150,1);}
     else if(p->page==4){cairo_set_source_rgb(cr,.8,0,.1);catherine_setup_wrapped(cr,"The selected files are incomplete or could not be read.",40,215,820);setup_button(cr,"Open Full Log",540,455,150,1);setup_button(cr,"Back",710,455,150,1);}
-    else if(p->page==7||p->waiting==2){setup_button(cr,"No",540,455,150,1);setup_button(cr,"Yes",710,455,150,1);}
+    else if(p->page==7||p->waiting==2){setup_notes(cr,p);
+        setup_button(cr,"Yes",540,455,150,1);setup_button(cr,"Skip",710,455,150,1);
+        cairo_set_source_rgb(cr,.92,.05,.38);cairo_rectangle(cr,p->skip_selected?710:540,495,150,2);cairo_fill(cr);}
     else {
         cairo_set_source_rgb(cr,0,0,0);catherine_setup_wrapped(cr,p->detail,40,240,820);
         if(p->page!=5&&p->page!=6){cairo_set_source_rgb(cr,.8,.8,.8);cairo_rectangle(cr,40,350,820,24);cairo_fill(cr);cairo_set_source_rgb(cr,1,.02,.45);double f=p->percent<0?.2:p->percent/100.0;cairo_rectangle(cr,40,350,820*f,24);cairo_fill(cr);}
@@ -120,12 +159,13 @@ static const char* setup_command(CatherineSetupProgress*p,int x,int y,int activa
     static char choice[32];
     if(p->picker_open)return NULL;
     if(p->page==3&&wheel){int n=p->selection-wheel;if(n<0)n=0;if(n>=p->count)n=p->count-1;p->selection=n;}
+    if(p->page==7&&wheel)p->top=SDL_clamp(p->top-wheel,0,SDL_max(0,p->lines-NOTES_VISIBLE));
     if(back)return p->page==7?"no":p->page==5||p->page==6?"skip":p->page==8?"cancel":"back";
     if(p->page==0){p->hovered=(y>=240&&y<=335)?(x>=40&&x<430?1:x>=470&&x<860?2:0):0;if(activate)return p->hovered==1?"containers":p->hovered==2?"folders":NULL;}
     if(!activate)return NULL;
     if(p->page==1){for(int i=0;i<3;i++)if(x>=710&&y>=215+i*70&&y<=257+i*70&&(p->enabled&(1<<i))){snprintf(choice,sizeof choice,"browse%d",i);return choice;}if(y>=455&&y<=497&&x>=710&&x<=860&&(p->enabled&8))return "install";}
     if(p->page==3){if(y>=215&&y<403){int n=p->selection+(y-215)/47;if(n<p->count)p->selection=n;return NULL;}if(y>=455&&y<=497&&x>=710&&x<=860){snprintf(choice,sizeof choice,"choose%d",p->selection);return choice;}}
-    if(y>=455&&y<=497){if(p->page==4)return x>=710?"back":x>=540?"log":NULL;if(p->page==7||p->waiting==2)return x>=710?"yes":x>=540?"no":NULL;if(x>=710)return p->page==2||p->waiting==1?"select":p->page==5||p->page==6?"skip":p->page==8?"cancel":NULL;if(x>=540)return "back";}
+    if(y>=455&&y<=497){if(p->page==4)return x>=710?"back":x>=540?"log":NULL;if(p->page==7||p->waiting==2)return x>=540&&x<=690?"yes":x>=710&&x<=860?"skip-version":NULL;if(x>=710)return p->page==2||p->waiting==1?"select":p->page==5||p->page==6?"skip":p->page==8?"cancel":NULL;if(x>=540)return "back";}
     return NULL;
 }
 static void catherine_parse_setup_progress(char *line, CatherineSetupProgress *progress) {
@@ -136,6 +176,11 @@ static void catherine_parse_setup_progress(char *line, CatherineSetupProgress *p
         if(!fields[2])return;progress->page=atoi(fields[0]);progress->enabled=atoi(fields[1]);progress->count=progress->selection=0;progress->waiting=0;progress->picker_open=0;
         catherine_setup_copy(progress->stage,sizeof progress->stage,fields[2]);
         for(int i=0;i<3;i++)catherine_setup_copy(progress->paths[i],4096,fields[3+i]?fields[3+i]:"");
+        if(progress->page==7){
+            progress->lines=progress->top=progress->skip_selected=0;
+            catherine_setup_copy(progress->notes,sizeof progress->notes,fields[7]?fields[7]:"");
+            for(char *q=progress->notes;*q;q++)if(*q==30)*q='\n';
+        }
         catherine_setup_copy(progress->note,sizeof progress->note,fields[6]?fields[6]:"");return;
     }
     if ((line[0] != 'P' && line[0] != 'Q' && line[0] != 'U') || line[1] != '\t') return;
@@ -203,11 +248,22 @@ static pid_t catherine_monitor_setup(pid_t child, int fd, int command_fd, int *s
                 }
                 int close=event.type==SDL_QUIT||(event.type==SDL_WINDOWEVENT&&event.window.event==SDL_WINDOWEVENT_CLOSE);
                 int back=event.type==SDL_KEYDOWN&&event.key.keysym.sym==SDLK_ESCAPE;
+                if(close&&progress.page==7){close=0;back=1;}
                 int activate=event.type==SDL_KEYDOWN&&!event.key.repeat&&(event.key.keysym.sym==SDLK_RETURN||event.key.keysym.sym==SDLK_KP_ENTER||event.key.keysym.sym==SDLK_SPACE);
                 if(event.type==SDL_KEYDOWN&&progress.page==0&&(event.key.keysym.sym==SDLK_TAB||event.key.keysym.sym==SDLK_RIGHT||event.key.keysym.sym==SDLK_LEFT)){progress.hovered=progress.hovered==2?1:2;redraw=1;}
                 int x=progress.page==0?(progress.hovered==2?650:230):785,y=progress.page==0?280:475,w,h;SDL_GetWindowSize(window,&w,&h);
                 if(event.type==SDL_MOUSEMOTION||event.type==SDL_MOUSEBUTTONUP){x=(event.type==SDL_MOUSEMOTION?event.motion.x:event.button.x)*SETUP_WIDTH/w;y=(event.type==SDL_MOUSEMOTION?event.motion.y:event.button.y)*SETUP_HEIGHT/h;activate=event.type==SDL_MOUSEBUTTONUP&&event.button.button==SDL_BUTTON_LEFT;redraw=1;}
                 int wheel=event.type==SDL_MOUSEWHEEL?event.wheel.y:0;
+                if(event.type==SDL_KEYDOWN&&progress.page==7){
+                    SDL_Keycode key=event.key.keysym.sym;
+                    if(key==SDLK_LEFT||key==SDLK_RIGHT||key==SDLK_TAB){
+                        progress.skip_selected=key==SDLK_TAB?!progress.skip_selected:key==SDLK_RIGHT;
+                        redraw=1;continue;
+                    }
+                    if(key==SDLK_UP||key==SDLK_DOWN)wheel=key==SDLK_UP?1:-1;
+                    if(key==SDLK_PAGEUP||key==SDLK_PAGEDOWN)wheel=key==SDLK_PAGEUP?NOTES_VISIBLE:-NOTES_VISIBLE;
+                    x=progress.skip_selected?785:615;
+                }
                 if(event.type==SDL_KEYDOWN&&progress.page==3){if(event.key.keysym.sym==SDLK_UP)wheel=1;if(event.key.keysym.sym==SDLK_DOWN)wheel=-1;}
                 const char*command=setup_command(&progress,x,y,activate,back,wheel);if(wheel)redraw=1;
                 if(close||(back&&progress.page==0)||command&&!strcmp(command,"cancel")){

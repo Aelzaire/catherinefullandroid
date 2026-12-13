@@ -76,6 +76,14 @@ void main() {
         vec4 menu = inside_menu ? texture(dev_ui, menu_uv) : vec4(0.0, 0.0, 0.0, 128.0 / 255.0);
         c = menu.rgb + c * (1.0-menu.a);
     }
+    if(p.fps_uv.z>0.0){
+        vec2 size=p.fps_uv.zw;
+        vec2 at=(up-vec2(0.5-size.x*0.5,0.965-size.y))/size;
+        if(all(greaterThanEqual(at,vec2(0.0)))&&all(lessThan(at,vec2(1.0)))){
+            vec4 notice=texture(dev_ui,at);
+            c=notice.rgb+c*(1.0-notice.a);
+        }
+    }
     if(p.fps_box.z>0.0 && p.fps_box.w>0.0){
         vec2 counter_uv=(up-p.fps_box.xy)/p.fps_box.zw;
         if(all(greaterThanEqual(counter_uv,vec2(0.0)))&&all(lessThan(counter_uv,vec2(1.0)))){

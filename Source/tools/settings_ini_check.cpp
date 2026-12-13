@@ -105,6 +105,7 @@ int main(int argc, char** argv) {
         const auto original=active_graphics_settings();const auto version=graphics_settings_version();
         const auto path=std::filesystem::current_path()/"catherine-settings.ini";
         const auto bytes=[](const auto& path){std::ifstream f(path);return std::string(std::istreambuf_iterator<char>(f),{});};
+        { std::ofstream ini(path,std::ios::app);ini<<"\n[Updater]\nSkippedVersion=v2.0.1\n"; }
         const auto previous_file=bytes(path);
         begin_config_settings();
         for(auto [field,choice]:{std::pair{PC_VSYNC,1},std::pair{PC_INTERNAL_RESOLUTION,3},std::pair{PC_SHADOW_RESOLUTION,1},
@@ -123,6 +124,7 @@ int main(int argc, char** argv) {
         restore_graphics_settings(original);assert(same_graphics_settings(host_settings(),original));
         assert(same_graphics_settings(active_graphics_settings(),original)&&bytes(path)==previous_file);
         assert(store_host_settings(draft));apply_graphics_settings();assert(save_config_settings());assert(end_config_settings());
+        assert(bytes(path).find("SkippedVersion=v2.0.1")!=std::string::npos);
         assert(same_graphics_settings(active_graphics_settings(),draft));
         const auto saved_file=bytes(path);
         begin_config_settings();auto changed=draft;changed.supersampling=false;changed.distortion_filter=true;changed.shadow_filtering=true;

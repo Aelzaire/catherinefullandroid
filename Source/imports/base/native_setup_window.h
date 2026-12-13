@@ -321,17 +321,17 @@ struct Window {
             Place(browse[i], 754, 205 + i * 83, 110, 36, visible);
         }
         Place(combo, 36, 209, 828, 240, page == 3);
-        Place(problems, 36, 194, 828, 260, page == 4);
+        Place(problems, 36, 194, 828, 260, page == 4 || page == 6);
         Place(bar, 36, 335, 828, 25, page == 5);
-        Place(action, 704, 492, 160, 44, page == 1 || page == 2 || page == 3 || page == 5 || page == 6 || page == 7);
-        Place(back, page == 4 ? 704 : 526, 492, 160, 44, (page >= 1 && page <= 4) || page == 6);
+        Place(action, page == 6 ? 526 : 704, 492, 160, 44, page == 1 || page == 2 || page == 3 || page == 5 || page == 6 || page == 7);
+        Place(back, page == 4 || page == 6 ? 704 : 526, 492, 160, 44, (page >= 1 && page <= 4) || page == 6);
         Place(log, 526, 492, 160, 44, page == 4);
         SetWindowTextW(action, page == 7 ? L"Play Now" : updater && busy && operation == 8 ? L"Skip"
                                : page == 6 ? L"Yes" : page == 1   ? L"Install"
                                : page == 2 ? L"Open Folder"
                                : page == 3 ? L"Choose"
                                            : L"Cancel");
-        SetWindowTextW(back, updater ? L"No" : L"Back");
+        SetWindowTextW(back, updater ? L"Skip" : L"Back");
         SetWindowTextW(log, L"Open Full Log");
         std::wstring state = Text(5);
         for (int i = 0; i < 3; i++)
@@ -472,7 +472,9 @@ struct Window {
                 SetTimer(hwnd, update_error_timer, update_error_delay_ms, nullptr);
             } else {
                 Show(6);
-                stage = L"There is an update available (" + Text(6) + L") do you want to update?";
+                stage = L"Update to " + Text(6) + L"? Skip hides this version until the next release.";
+                SetWindowTextW(problems, Text(7).c_str());
+                SendMessageW(problems, EM_SETSEL, 0, 0);
             }
             ShowWindow(hwnd, SW_SHOW);
             UpdateWindow(hwnd);
@@ -579,7 +581,11 @@ struct Window {
                 return 0;
             }
             if (id == 401 && !self->busy) {
-                if (self->updater) { self->result = 3; DestroyWindow(hwnd); return 0; }
+                if (self->updater) {
+                    if (self->page == 6 && catherine_setup_operation(self->session, 11, L"") != 0)
+                        MessageBoxW(hwnd,L"Could not save your choice. This update may appear again.",L"Catherine Full Body Update",MB_OK|MB_ICONWARNING);
+                    self->result = 3; DestroyWindow(hwnd); return 0;
+                }
                 self->Show(self->page == 3 || self->page == 4 ? 2 : 0);
                 return 0;
             }

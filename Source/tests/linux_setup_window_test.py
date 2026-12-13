@@ -67,6 +67,16 @@ int main(int argc,char** argv) {
     assert(setup_command(&progress,780,475,1,0,0)==NULL);
     char check[]="V\t5\t1\tChecking for updates…\t\t\t\t";
     catherine_parse_setup_progress(check,&progress);assert(!strcmp(setup_command(&progress,780,475,1,0,0),"skip"));
+    char offer[]="V\t7\t1\tUpdate?\t\t\t\t\tChanges\036one\036two\036three\036four\036five\036six\036seven\036eight\036nine\036ten\036eleven";
+    catherine_parse_setup_progress(offer,&progress);
+    catherine_draw_setup(window,logo,&progress,0);
+    assert(progress.lines==12&&progress.top==0);
+    setup_command(&progress,0,0,0,0,-10);assert(progress.top==2);
+    catherine_draw_setup(window,logo,&progress,0);
+    assert(!strcmp(setup_command(&progress,615,475,1,0,0),"yes"));
+    assert(!strcmp(setup_command(&progress,785,475,1,0,0),"skip-version"));
+    assert(!strcmp(setup_command(&progress,785,475,0,1,0),"no"));
+    assert(!setup_command(&progress,700,475,1,0,0));
     char busy[]="P\t150\tScanning game filesâ€¦\tA Unicode cafÃ© folder/game.bin";
     catherine_parse_setup_progress(busy,&progress);assert(!progress.waiting&&progress.percent==100);
     catherine_draw_setup(window,logo,&progress,0);

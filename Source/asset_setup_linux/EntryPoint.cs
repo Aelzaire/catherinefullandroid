@@ -62,7 +62,9 @@ static class EntryPoint
                 using var updater=new GameUpdater(root,Path.Combine(root,"catherine"),dialogs.Report,cancellation.Token);
                 bool available=false;
                 try{available=updater.Check(updateVersion);}catch(Exception e)when(e is not OperationCanceledException){Console.Error.WriteLine("Update check skipped: "+e.Message);}
-                if(available&&dialogs.ConfirmUpdate(updater.Version)){
+                string decision=available?dialogs.ConfirmUpdate(updater):"";
+                if(decision=="skip-version")updater.SkipVersion();
+                if(decision=="yes"){
                     try{updater.DownloadAndApply(false);return 4;}
                     catch(Exception e)when(e is not OperationCanceledException){dialogs.Error("The update could not be installed. Your existing game is retained.\n"+e.Message);}
                 }
@@ -283,14 +285,16 @@ sealed class LinuxSetupDialogs
         Send((int)(progress.Fraction * 100), progress.Stage, progress.Detail);
     }
 
-    public bool ConfirmUpdate(string version){
-        string prompt=$"There is an update available ({version}) do you want to update?";
-        if(nativeProgress){
-            Console.Out.WriteLine($"U\t0\t{Clean(prompt)}\t");Console.Out.Flush();
-            return Console.In.ReadLineAsync(cancellation.Token).AsTask().WaitAsync(cancellation.Token).GetAwaiter().GetResult()=="yes";
+    public string ConfirmUpdate(GameUpdater updater){
+        string prompt=$"Update to {updater.Version}? Skip hides this version until the next release.";
+        string text=System.Security.SecurityElement.Escape(prompt+"\n\n"+updater.Notes);
+        if(kde){
+            var answer=Run("kdialog","--title","Catherine update","--menu",text,"yes","Yes","skip-version","Skip");
+            return answer.Status==0?answer.Output:"";
         }
-        if(kde)return Run("kdialog","--icon",icon,"--title","Catherine update","--yesno",prompt).Status==0;
-        return picker!=null&&Run(picker,"--question","--title=Catherine update","--text="+prompt).Status==0;
+        if(picker==null)return "";
+        var result=Run(picker,"--question","--title=Catherine update","--width=600","--ok-label=Yes","--cancel-label=Close","--extra-button=Skip","--text="+text);
+        return result.Output=="Skip"?"skip-version":result.Status==0?"yes":"";
     }
     public bool Error(string message)
     {
