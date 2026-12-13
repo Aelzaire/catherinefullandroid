@@ -372,6 +372,11 @@ HostSettings load_settings(const Ini& ini) {
     settings.shadow_filtering=boolean(value("ShadowFiltering"),true);
     settings.distortion_filter=boolean(value("DistortionFilter"),true);
     settings.classic_font=boolean(value("ClassicFont"),false);
+    settings.disable_cutscene_watermark=boolean(value("DisableCutsceneWatermark"),false);
+    settings.music_volume=std::clamp(number("MusicVolume",100),0,100);
+    settings.voice_volume=std::clamp(number("VoiceVolume",100),0,100);
+    settings.fmv_subtitles=boolean(value("FMVSubtitles"),true);
+    settings.cutscene_subtitles=boolean(value("CutsceneSubtitles"),true);
     settings.skip_startup_logos=boolean(value("SkipStartupLogos"),false);
     settings.supersampling=boolean(value("Supersampling"),false);
     if (valid_movie_interpolation(movie)) settings.movie_interpolation = movie;
@@ -480,6 +485,10 @@ bool write_settings(const std::filesystem::path& path, const HostSettings& value
     std::ostringstream out;
     out << "[Catherine]\nVersion=7\ndevmenu=" << (devmenu ? "true" : "false")
         << "\n; SkipStartupLogos: true skips startup logos and opening videos to the Press Any Button screen. Restart required."
+        << "\nDisableCutsceneWatermark=" << (value.disable_cutscene_watermark?"true":"false")
+        << "\nMusicVolume=" << value.music_volume << "\nVoiceVolume=" << value.voice_volume
+        << "\nFMVSubtitles=" << (value.fmv_subtitles?"true":"false")
+        << "\nCutsceneSubtitles=" << (value.cutscene_subtitles?"true":"false")
         << "\nSkipStartupLogos=" << (value.skip_startup_logos?"true":"false")
         << "\nFps=" << value.fps << "\nFullscreen=" << int(value.fullscreen)
         << "\n; Fullscreen=true uses borderless by default; enable ExclusiveFullscreen for driver-managed exclusive mode."
@@ -613,6 +622,19 @@ struct RuntimeSettings {
     std::mutex mutex;
     HostSettings values = load_settings(initial_ini(path));
     HostSettings active_graphics=values;
+    std::atomic<bool> disable_cutscene_watermark{values.disable_cutscene_watermark};
+    std::atomic<bool> fmv_subtitles{values.fmv_subtitles};
+    std::atomic<bool> cutscene_subtitles{values.cutscene_subtitles};
+    std::atomic<unsigned> audio_levels{unsigned(values.music_volume | (values.voice_volume<<8))};
+    void publish_audio_levels() {
+        audio_levels.store(values.music_volume | (values.voice_volume<<8),std::memory_order_relaxed);
+    }
+    void publish_cutscene_settings() {
+        publish_audio_levels();
+        disable_cutscene_watermark.store(values.disable_cutscene_watermark,std::memory_order_release);
+        fmv_subtitles.store(values.fmv_subtitles,std::memory_order_release);
+        cutscene_subtitles.store(values.cutscene_subtitles,std::memory_order_release);
+    }
     std::atomic<bool> classic_font{values.classic_font};
     const FpsCounterStyle fps_style=load_fps_style(initial_ini(path));
     const bool skip_startup_logos=boolean(field(initial_ini(path),"Catherine","SkipStartupLogos"),false);
@@ -780,7 +802,8 @@ bool store_host_settings(const HostSettings& value, bool explicit_fps) {
     if (explicit_fps || value.fps != state.values.fps) state.debug_rate = kAutoFps;
     const bool keyboard_changed=state.values.keyboard!=value.keyboard||state.values.player2.keyboard!=value.player2.keyboard;
     state.values = value;
-    if(!state.config_editing){state.language.store(live_language_choice(value.text_language),std::memory_order_release);state.classic_font.store(value.classic_font,std::memory_order_release);}
+    if(state.config_editing)state.publish_audio_levels();
+    else {state.publish_cutscene_settings();state.language.store(live_language_choice(value.text_language),std::memory_order_release);state.classic_font.store(value.classic_font,std::memory_order_release);}
     if(keyboard_changed)state.publish_keyboard();
     state.bindings.store(value.bindings, std::memory_order_release);
     state.swap_sticks.store(value.swap_sticks, std::memory_order_release);
@@ -859,6 +882,7 @@ bool save_config_settings() {
     if(!same_graphics_settings(state.active_graphics,state.values))return false;
     if (!write_settings(state.path, state.values, state.devmenu, state.native, state.black_bar_ultrawide)) return false;
     state.language.store(live_language_choice(state.values.text_language),std::memory_order_release);
+    state.publish_cutscene_settings();
     state.classic_font.store(state.values.classic_font,std::memory_order_release);
     state.config_original = state.values;
     state.config_original_debug_rate = state.debug_rate;
@@ -874,6 +898,7 @@ bool end_config_settings() {
     const bool keyboard_changed=state.values.keyboard!=state.config_original.keyboard||state.values.player2.keyboard!=state.config_original.player2.keyboard;
     state.values = state.config_original;
     state.language.store(live_language_choice(state.values.text_language),std::memory_order_release);
+    state.publish_cutscene_settings();
     state.classic_font.store(state.values.classic_font,std::memory_order_release);
     if(keyboard_changed)state.publish_keyboard();
     state.debug_rate = state.config_original_debug_rate;
@@ -979,6 +1004,18 @@ extern "C" const char* catherine_app_version(void) {
     return value.c_str();
 }
 
+extern "C" int catherine_disable_cutscene_watermark(void) {
+    return catherine::runtime().disable_cutscene_watermark.load(std::memory_order_acquire);
+}
+extern "C" unsigned catherine_audio_levels(void) {
+    return catherine::runtime().audio_levels.load(std::memory_order_relaxed);
+}
+extern "C" int catherine_fmv_subtitles(void) {
+    return catherine::runtime().fmv_subtitles.load(std::memory_order_acquire);
+}
+extern "C" int catherine_cutscene_subtitles(void) {
+    return catherine::runtime().cutscene_subtitles.load(std::memory_order_acquire);
+}
 extern "C" int catherine_skip_startup_logos(void) {
     return catherine::runtime().skip_startup_logos;
 }
@@ -1130,6 +1167,7 @@ extern "C" int catherine_save_native_config(const unsigned char* game, int campa
     }
     if (!write_settings(state.path, state.values, state.devmenu, next, state.black_bar_ultrawide)) return 0;
     state.native = next;
+    state.publish_cutscene_settings();
     state.classic_font.store(state.values.classic_font,std::memory_order_release);
     state.config_original = state.values;
     state.config_original_debug_rate = state.debug_rate;

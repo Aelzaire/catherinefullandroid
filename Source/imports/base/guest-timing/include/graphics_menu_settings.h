@@ -6,13 +6,22 @@
 namespace catherine {
 // A menu edit changes the Config draft. The renderer sees it only after Apply.
 inline int graphics_menu_setting(unsigned field,int change) {
-    if(field<PC_VSYNC||field>PC_SKIP_INTRO)return -1;
+    if((field<PC_VSYNC||field>PC_SKIP_INTRO)&&(field<PC_DISABLE_CUTSCENE_WATERMARK||field>PC_VOICE_VOLUME))return -1;
     auto value=host_settings();int index=0,count=2;
     static constexpr int internal[]{1,0,2,3,4},shadows[]{0,2048,4096,8192,16384},dof[]{0,25,50,100};
     const int *choices=nullptr;int *setting=nullptr;bool *toggle=nullptr;
+    if(field==PC_MUSIC_VOLUME || field==PC_VOICE_VOLUME) {
+        int &volume=field==PC_MUSIC_VOLUME?value.music_volume:value.voice_volume;
+        if(!change)return volume;
+        volume=std::clamp(change>=100?change-100:volume+(change<0?-5:5),0,100);
+        return store_host_settings(value);
+    }
     switch(field) {
     case PC_FPS_COUNTER:setting=&value.fps_counter;count=5;break;
     case PC_CLASSIC_FONT:toggle=&value.classic_font;break;
+    case PC_DISABLE_CUTSCENE_WATERMARK:toggle=&value.disable_cutscene_watermark;break;
+    case PC_FMV_SUBTITLES:toggle=&value.fmv_subtitles;break;
+    case PC_CUTSCENE_SUBTITLES:toggle=&value.cutscene_subtitles;break;
     case PC_SKIP_INTRO:toggle=&value.skip_startup_logos;break;
     case PC_VSYNC:toggle=&value.vsync;break;
     case PC_INTERNAL_RESOLUTION:choices=internal;setting=&value.internal_upscaling;count=5;break;

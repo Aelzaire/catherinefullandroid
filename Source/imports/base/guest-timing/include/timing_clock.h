@@ -11,3 +11,7 @@ int catherine_high_refresh_active(void);
 void catherine_startup_movie_scope(int enter);
 // Startup-only option; the ordinary title resource and save initialization still run.
 int catherine_skip_startup_logos(void);
+int catherine_disable_cutscene_watermark(void);
+int catherine_cutscene_subtitles(void);
+int catherine_fmv_subtitles(void);
+int catherine_story_scene_active(void);

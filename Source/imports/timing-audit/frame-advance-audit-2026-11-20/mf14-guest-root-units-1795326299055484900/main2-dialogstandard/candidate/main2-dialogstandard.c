@@ -17,6 +17,14 @@ extern void catherine_qa_native_model_resource(uint64_t,uint64_t,unsigned);
 #include "C:/catherine/recomp/Source/native-motion/qa_confessional_post.h"
 #include "config_pc_host.h"
 #include "pc_question_mouse.h"
+
+// Native subtitle bytes are inverted. Preserve the master switch and leave
+// gameplay dialogue alone when the same routines run outside a story event.
+static inline unsigned story_subtitles_off(unsigned native_off) {
+    return native_off || (!catherine_cutscene_subtitles() && catherine_story_scene_active());
+}
+
+
 #define CATHERINE_STAGE_ALPHA_QA_IMPLEMENTATION
 #include "C:/catherine/recomp/Source/native-motion/qa_stage_alpha.h"
 #undef CATHERINE_STAGE_ALPHA_QA_IMPLEMENTATION
@@ -19062,7 +19070,7 @@ L_7000069c88:;
     goto L_7000069b5c;
 L_7000069cac:;
     x30 = 0x7000069cb0ull; c->x[8] = x8; c->x[30] = x30; f_700009bed0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10]; x30 = c->x[30];
-    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
+    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = story_subtitles_off(v); }
     (void)(fsub32(&F, (uint32_t)x8, 0x0ull));
     x0 = (uint32_t)((fc_sub32(&F, CC_EQ)) ? 0u : (uint32_t)(0u + 1));
     c->x[1] = (uint32_t)(0u | 0u);
@@ -19259,14 +19267,14 @@ L_7000069f3c:;
     { uint64_t ea = c->x[20] + 0x18ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
     if ((uint32_t)x8 != 0) { goto L_700006a098; }
     x30 = 0x7000069f5cull; c->x[8] = x8; c->x[9] = x9; c->x[10] = x10; c->x[30] = x30; f_700009bed0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10]; x30 = c->x[30];
-    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
+    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = story_subtitles_off(v); }
     (void)(fsub32(&F, (uint32_t)x8, 0x0ull));
     x0 = (uint32_t)((fc_sub32(&F, CC_EQ)) ? 0u : (uint32_t)(0u + 1));
     x30 = 0x7000069f6cull; c->x[0] = x0; c->x[8] = x8; c->x[30] = x30; f_700006c5a0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10]; x30 = c->x[30];
     { uint64_t ea = x19 + 0x58ull; uint64_t v = LD64(ea); c->x[21] = (uint64_t)(v); }
     { uint64_t ea = x19 + 0x48ull; uint64_t v = LD32(ea); c->x[22] = (uint64_t)(v); }
     x30 = 0x7000069f78ull; c->x[30] = x30; f_700009bed0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10]; x30 = c->x[30];
-    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
+    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = story_subtitles_off(v); }
     x0 = (uint64_t)(0ull | c->x[21]);
     (void)(fsub32(&F, (uint32_t)x8, 0x0ull));
     { uint64_t ea = c->x[21] + 0x0ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
@@ -19295,7 +19303,7 @@ L_7000069f3c:;
     goto L_7000069b70;
 L_7000069fe0:;
     x30 = 0x7000069fe4ull; c->x[8] = x8; c->x[9] = x9; c->x[30] = x30; f_700009bed0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10]; x30 = c->x[30];
-    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
+    { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = story_subtitles_off(v); }
     (void)(fsub32(&F, (uint32_t)x8, 0x0ull));
     x8 = (uint64_t)(0x7000cc9000ull);
     { uint64_t ea = x8 + 0xb28ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }

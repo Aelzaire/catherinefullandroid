@@ -13569,6 +13569,28 @@ void f_700027aaf0(Cpu *c) {
     c->x[8] = x8; c->x[9] = x9; rt_udf(c, 0x700027ab0cull);
 }
 
+#include <string.h>
+extern unsigned catherine_audio_levels(void);
+// The 32 CRI players reuse 16 ACB slots across scenes and voice languages.
+static unsigned pc_bank_gain(uint64_t player) {
+    const unsigned levels=catherine_audio_levels();
+    if(levels==0x6464)return 100;
+    const unsigned slot=LD32(player+0x14);
+    if(slot>=16)return 100;
+    const uint64_t bank=LD64(0x7000ccb9e8ull)+slot*0x238ull;
+    const char *path=(const char*)(uintptr_t)(bank+12);
+    const char *name=strrchr(path,'/');
+    name=name?name+1:path;
+    if(!strcmp(name,"bgm.acb"))return levels&255;
+    return levels>>8;
+}
+static uint32_t pc_scale_gain(uint32_t raw,unsigned gain) {
+    float value;
+    memcpy(&value,&raw,sizeof value);
+    value*=gain*0.01f;
+    memcpy(&raw,&value,sizeof raw);
+    return raw;
+}
 void f_700027ab10(Cpu *c) {
     FN_ENTER(0x700027ab10ull);
     Flags F = {0};
@@ -13583,9 +13605,14 @@ void f_700027ab10(Cpu *c) {
     x8 = (uint64_t)(0ull | x19);
     { uint64_t ea = x8 + 28; c->v[1] = LD32(ea); x8 = ea; }
     F.nz = cmp_s(c, VSF32(1), VSF32(0));
-    if (fc_nz(&F, CC_EQ)) { goto L_700027ab58; }
+    // Keep the native volume cache unscaled: fade completion tests read it.
+    static unsigned attenuation[32];
+    unsigned gain=pc_bank_gain(x19);
+    if (fc_nz(&F, CC_EQ) && attenuation[x0]==100-gain) { goto L_700027ab58; }
+    attenuation[x0]=100-gain;
     { uint64_t ea = x8 + 0x0ull; ST32(ea, VS32(0)); }
     { uint64_t ea = x19 + 0x8ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
+    if(gain!=100)c->v[0]=pc_scale_gain(VS32(0),gain);
     x30 = 0x700027ab48ull; c->x[0] = x0; c->x[8] = x8; c->x[19] = x19; c->x[29] = x29; c->x[30] = x30; c->sp = sp_; f_70003757d0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     { uint64_t ea = x19 + 0x8ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
     { uint64_t ea = sp_ + 16; uint64_t a = LD64(ea), b = LD64(ea + 8); x29 = (uint64_t)(a); x30 = (uint64_t)(b); }
@@ -18042,6 +18069,17 @@ L_700027e628:;
     c->x[1] = (uint64_t)(0ull | c->x[21]);
     c->x[30] = 0x700027e634ull; c->x[0] = x0; c->x[8] = x8; c->x[9] = x9; c->x[10] = x10; c->x[22] = x22; c->sp = sp_; f_7000375430(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10];
 L_700027e634:;
+    // Set gain before starting the cue, including the first audio buffer.
+    {
+        unsigned gain=pc_bank_gain(x22);
+        if(gain!=100) {
+            Cpu volume=*c;
+            volume.sp=sp_;
+            volume.x[0]=LD64(x22+8);
+            volume.v[0]=pc_scale_gain(LD32(x22+28),gain);
+            f_70003757d0(&volume);
+        }
+    }
     { uint64_t ea = c->x[23] + 0x0ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
     if (((c->x[20] >> 0) & 1) == 0) { goto L_700027e644; }
     c->x[30] = 0x700027e640ull; c->x[0] = x0; c->x[8] = x8; c->x[9] = x9; c->x[10] = x10; c->x[22] = x22; c->sp = sp_; f_7000373170(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10];

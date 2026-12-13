@@ -128,7 +128,7 @@ enum CatherineConfigPcInput {
     CATHERINE_CONFIG_INPUT_SAVE
 };
 
-enum { PC_VISIBLE_DISPLAY = PC_DISPLAY_ROWS, PC_VISIBLE_BINDINGS = 1, PC_TEXT_SLOTS = 80, PC_GRAPHICS_ROWS = 11, PC_VISIBLE_GRAPHICS = 6 };
+enum { PC_VISIBLE_DISPLAY = PC_DISPLAY_ROWS, PC_VISIBLE_BINDINGS = 1, PC_TEXT_SLOTS = 80, PC_GRAPHICS_ROWS = 12, PC_VISIBLE_GRAPHICS = 6 };
 #include "pc_advanced_layout.h"
 
 static struct {
@@ -183,7 +183,7 @@ static inline unsigned catherine_config_pc_added_rows(uint64_t menu, unsigned ta
     if (tab == CATHERINE_CONFIG_GAME) return 0;
     if (tab == CATHERINE_CONFIG_DISPLAY) return PC_DISPLAY_ROWS;
     if (tab == CATHERINE_CONFIG_ADVANCED_DISPLAY) return PC_GRAPHICS_ROWS;
-    if (tab == CATHERINE_CONFIG_AUDIO) return catherine_config_pc_subtitles_visible(menu) ? 2 : 0;
+    if (tab == CATHERINE_CONFIG_AUDIO) return catherine_config_pc_subtitles_visible(menu) ? 6 : 0;
     return tab == CATHERINE_CONFIG_CONTROL && LD32(menu + 4) < 6 ? 3 : 0;
 }
 
@@ -192,7 +192,7 @@ static inline int pc_config_graphics_page(unsigned tab) {
 }
 static inline unsigned pc_config_graphics_field(unsigned tab,unsigned row) {
     static const unsigned fields[]={PC_ANISOTROPIC_FILTERING,PC_AA,PC_INTERNAL_RESOLUTION,PC_SUPERSAMPLING,
-        PC_DOF_QUALITY,PC_SHADOW_RESOLUTION,PC_SHADOW_FILTERING,PC_DISTORTION_FILTER,PC_MOVIES,PC_CLASSIC_FONT,PC_SKIP_INTRO};
+        PC_DOF_QUALITY,PC_SHADOW_RESOLUTION,PC_SHADOW_FILTERING,PC_DISTORTION_FILTER,PC_MOVIES,PC_CLASSIC_FONT,PC_SKIP_INTRO,PC_DISABLE_CUTSCENE_WATERMARK};
     return tab==CATHERINE_CONFIG_ADVANCED_DISPLAY?fields[row]:row==3?PC_VSYNC:row==4?PC_FPS_COUNTER:row;
 }
 
@@ -392,9 +392,16 @@ static inline float pc_audio_text_choice_y(void) {
     return catherine_regional_audio_only() ? 421.5f : 561.5f;
 }
 
+// The native Subtitles descriptor uses zero for On. Read the live draft,
+// including unsaved changes, without overwriting the child preference.
+static inline int pc_audio_subtitles_enabled(Cpu *c,uint64_t menu) {
+    Cpu read=*c;read.x[0]=menu;read.x[1]=2;f_7000034100(&read);
+    return (unsigned)read.x[0]==0;
+}
+
 static inline float catherine_config_pc_y(uint64_t menu) {
     if (catherine_config_pc_tab(menu) == CATHERINE_CONFIG_AUDIO)
-        return catherine_config_pc.row ? (pc_audio_text_choice_y()-70.0f-15.0f)/1.5f : 115.0f;
+        return catherine_config_pc.row ? (pc_audio_text_choice_y()+140.f*(catherine_config_pc.row>=4?catherine_config_pc.row-3:catherine_config_pc.row-1)-70.0f-15.0f)/1.5f : 115.0f;
     if (catherine_config_pc_tab(menu) == CATHERINE_CONFIG_CONTROL)
         return ((catherine_config_pc.row == 2 ? 623.5f : catherine_config_pc.row == 1 ? 802.5f : 745.5f) - 24.0f) / 1.5f;
     return (pc_list_top(menu) - 24.0f) / 1.5f +
@@ -404,6 +411,7 @@ static inline float catherine_config_pc_y(uint64_t menu) {
 }
 
 static inline float catherine_config_pc_x(uint64_t menu) {
+    if(catherine_config_pc_tab(menu)==CATHERINE_CONFIG_AUDIO && catherine_config_pc.row>=4)return 660.f;
     return catherine_config_pc_tab(menu) == CATHERINE_CONFIG_CONTROL && catherine_config_pc.row < 2 && catherine_config_pc.control_player ?
         160.0f + (1030.0f - 322.0f) / 1.5f : 160.0f;
 }
@@ -1088,6 +1096,19 @@ static inline enum CatherineConfigPointerInput pc_config_pointer_input(Cpu *c, u
             return PC_CONFIG_POINTER_HANDLED;
         }
     }
+    if(tab==CATHERINE_CONFIG_AUDIO && x>=1040 && x<=1610) {
+        for(unsigned i=0;i<2;i++) {
+            const float line=pc_audio_text_choice_y()+140.f*(i+1);
+            if(y<line-8 || y>line+52)continue;
+            catherine_config_pc.selected_tab=tab+1;
+            catherine_config_pc.row=4+i;
+            if(clicked || catherine_config_setting(PC_RAW_KEY,0)==1) {
+                int step=x<=1072?0:x>=1552?20:(x-1060)/24;
+                catherine_config_setting(i?PC_VOICE_VOLUME:PC_MUSIC_VOLUME,100+step*5);
+            }
+            return PC_CONFIG_POINTER_HANDLED;
+        }
+    }
     if(tab==CATHERINE_CONFIG_CONTROL||tab==CATHERINE_CONFIG_AUDIO){
         const CatherineNativeChoice *choice=pc_native_choice_at(menu,(int)x,y);
         if(choice){pc_native_choice_select(c,menu,choice,clicked);return PC_CONFIG_POINTER_HANDLED;}
@@ -1098,14 +1119,18 @@ static inline enum CatherineConfigPointerInput pc_config_pointer_input(Cpu *c, u
             return PC_CONFIG_POINTER_HANDLED;
     }
     if (x >= 250 && x < (tab == CATHERINE_CONFIG_AUDIO ? 1740 : tab == CATHERINE_CONFIG_ADVANCED_DISPLAY ? 1040 : 1400)) {
-        const unsigned pc_rows = tab == CATHERINE_CONFIG_CONTROL ? 0 : catherine_config_pc_added_rows(menu, tab);
+        const unsigned pc_rows = tab == CATHERINE_CONFIG_CONTROL ? 0 : tab==CATHERINE_CONFIG_AUDIO ? 4 : catherine_config_pc_added_rows(menu, tab);
         const float top = tab == CATHERINE_CONFIG_AUDIO ? 211.5f : pc_list_top(menu);
         const float spacing = pc_config_graphics_page(tab) ? 93.0f : 140.0f;
         for (unsigned i = 0; i < (tab==CATHERINE_CONFIG_ADVANCED_DISPLAY?pc_graphics_visible_rows(catherine_config_pc.scroll):pc_rows); ++i) {
             const unsigned row=i+(tab==CATHERINE_CONFIG_ADVANCED_DISPLAY?catherine_config_pc.scroll:0);
-            const float row_y = tab == CATHERINE_CONFIG_AUDIO && row ? pc_audio_text_choice_y()-70.f : top +
+            const float row_y = tab == CATHERINE_CONFIG_AUDIO && row ? pc_audio_text_choice_y()+140.f*(row-1)-70.f : top +
                 (tab==CATHERINE_CONFIG_ADVANCED_DISPLAY?pc_graphics_row_offset(catherine_config_pc.scroll,row):spacing*i);
             if (y < row_y - 10.0f || y >= row_y + (tab==CATHERINE_CONFIG_AUDIO?125.f:70.f)) continue;
+            if(tab==CATHERINE_CONFIG_AUDIO && row>=2) {
+                if(!pc_audio_subtitles_enabled(c,menu) || y<row_y+62.f || x<332 || x>=752)
+                    return PC_CONFIG_POINTER_HANDLED;
+            }
             const int changed = catherine_config_pc.selected_tab != tab + 1 || catherine_config_pc.row != row;
             catherine_config_pc.selected_tab = tab + 1;
             catherine_config_pc.row = row;
@@ -1113,6 +1138,8 @@ static inline enum CatherineConfigPointerInput pc_config_pointer_input(Cpu *c, u
             if (changed) ST32(menu + 0x1c, 0);
             if (clicked) {
                 if (tab == CATHERINE_CONFIG_CONTROL) pc_bindings_open(c);
+                else if (tab == CATHERINE_CONFIG_AUDIO && row >= 2)
+                    catherine_config_setting(row==2?PC_CUTSCENE_SUBTITLES:PC_FMV_SUBTITLES,x<542?101:100);
                 else if (tab == CATHERINE_CONFIG_AUDIO && row == 1) {
                     if(catherine_text_language_count()>1){const int count=catherine_text_language_count(),step=count>=6?220:count>=5?260:420;catherine_config_setting(PC_TEXT_LANGUAGE,x>=332 && x<332+step*count?100+(x-332)/step:1);}
                 }
@@ -1479,10 +1506,18 @@ static inline enum CatherineConfigPcInput catherine_config_pc_input(Cpu *c, uint
             return CATHERINE_CONFIG_INPUT_NATIVE;
         }
         const unsigned native_row = LD32(menu + 0x10);
+        const int subtitles_enabled=pc_audio_subtitles_enabled(c,menu);
         if (catherine_config_pc_selected(menu)) {
+            if(!subtitles_enabled && (catherine_config_pc.row==2 || catherine_config_pc.row==3))catherine_config_pc.row=1;
             if (up || down) {
-                if (!native_rows || (!catherine_config_pc.row && up) || (catherine_config_pc.row && down))
-                    catherine_config_pc.row = catherine_config_pc.row ? 0 : 1;
+                // Subtitles, native voice row (where available), language, then enabled subtitle options.
+                unsigned row=catherine_config_pc.row;
+                if (up && !row) catherine_config_pc.row=5;
+                else if (down && row==5) catherine_config_pc.row=0;
+                else if (!subtitles_enabled && up && row==4)catherine_config_pc.row=1;
+                else if (!subtitles_enabled && down && row==1)catherine_config_pc.row=4;
+                else if (!native_rows || (up && row>1) || (down && row>0))
+                    catherine_config_pc.row=up?row-1:row+1;
                 else {
                     catherine_config_pc.selected_tab = 0;
                     ST32(menu + 0x10, up ? native_rows - 1 : 0);
@@ -1491,7 +1526,11 @@ static inline enum CatherineConfigPcInput catherine_config_pc_input(Cpu *c, uint
                 pc_config_save_question(c, menu);
                 return CATHERINE_CONFIG_INPUT_HANDLED;
             } else if (left || right) {
-                if (catherine_config_pc.row) {
+                if (catherine_config_pc.row>=4) {
+                    catherine_config_setting(catherine_config_pc.row==4?PC_MUSIC_VOLUME:PC_VOICE_VOLUME,left?-1:1);
+                } else if (catherine_config_pc.row>=2) {
+                    catherine_config_setting(catherine_config_pc.row==2?PC_CUTSCENE_SUBTITLES:PC_FMV_SUBTITLES,left?-1:1);
+                } else if (catherine_config_pc.row) {
                     if(catherine_text_language_count()>1)catherine_config_setting(PC_TEXT_LANGUAGE, left ? -1 : 1);
                 } else {
                     Cpu adjust = *c;adjust.x[0] = menu;adjust.x[1] = 2;
@@ -2058,8 +2097,8 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
         return;
     }
     static const char *const labels[]={"Frame-rate Limit","Display Mode","Resolution","Anti-aliasing","VSync","FMV Interpolation",
-        "Internal Resolution","Shadow Resolution","Shadow Filtering","Anisotropic Filtering","Depth of Field Quality","Distortion Filter","Supersampling","FPS Counter","Classic Font","Skip Intro"};
-    static const unsigned display_choices[]={0,1,2,4,13},graphics_choices[]={9,3,6,12,10,7,8,11,5,14,15};
+        "Internal Resolution","Shadow Resolution","Shadow Filtering","Anisotropic Filtering","Depth of Field Quality","Distortion Filter","Supersampling","FPS Counter","Classic Font","Skip Intro","Disable Cutscene Watermark"};
+    static const unsigned display_choices[]={0,1,2,4,13},graphics_choices[]={9,3,6,12,10,7,8,11,5,14,15,16};
     static const char *const values[][7]={
         {"Auto","30 FPS","40 FPS","60 FPS","120 FPS","240 FPS","Unlimited"},
         {"Windowed","Borderless","Exclusive Fullscreen"},{"Auto","720p","1080p","1440p","2160p","Desktop"},
@@ -2067,7 +2106,7 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
         {"Off","60 FPS","120 FPS","240 FPS","Match"},{"Auto","720p","1080p","1440p","2160p"},
         {"Auto","2048","4096","8192","16384"},{"Original","Enhanced"},{"Auto","Off","2x","4x","8x","16x"},
         {"Auto","Quarter","Half","Full"},{"Off","On"},{"Off","On"},
-        {"Off","Top Left","Top Right","Bottom Left","Bottom Right"},{"Off","On"},{"Off","On"}
+        {"Off","Top Left","Top Right","Bottom Left","Bottom Right"},{"Off","On"},{"Off","On"},{"Off","On"}
     };
     const unsigned tab = catherine_config_pc_tab(menu);
     if(tab==CATHERINE_CONFIG_ADVANCED_DISPLAY && pc_config_translated_advanced_heading()){
@@ -2088,15 +2127,13 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
         const uint32_t alpha=(uint32_t)(LD8(menu+0x3c)*catherine_config_pc_float(menu+0x9c));
         const float offset=catherine_config_pc_float(menu+0xe0)*1.5f;
         const float y=pc_audio_text_choice_y()+offset;
-        // Reuse the native heart heading and patterned option brush.
+        // The native cursor draws the grey brush for the focused heading.
         Cpu heading=*c;
         heading.x[0]=LD64(menu+0x180);heading.x[1]=0x1c;
         heading.x[2]=0xffffff00u|alpha;heading.x[3]=0x37;
         heading.v[0]=catherine_config_pc_bits(240.f);
         heading.v[1]=catherine_config_pc_bits(y-70.f);
         heading.v[2]=heading.v[3]=0x3f800000u;
-        if(!catherine_config_pc_selected(menu)||!catherine_config_pc.row)
-            pc_bindings_brush(c,menu,249.f,y-74.5f,1.f,0x76767600u|alpha);
         f_700008fd00(&heading);
         pc_draw_text_impl(c,60,"Text Language",322.0f,y-70.f,1.5f,0xffffff00u|alpha,1);
         static const char*const languages[]={"English","Fran\u00e7ais","Deutsch","Italiano","Espa\u00f1ol","Japanese","Traditional Chinese","Korean","Russian"};
@@ -2109,7 +2146,45 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
             pc_draw_choice(c,menu,61+i,languages[language],332.f+step*i,y,width,.9f,i==chosen||hovered,alpha,language==8);
             if(i+1<count)pc_draw_text_scaled(c,61+count+i,"/",332.f+width+10.f+step*i,y,.9f,0xffffff00u|alpha);
         }
-        if (catherine_config_pc_selected(menu)&&catherine_config_pc.row)
+        const int enabled=pc_audio_subtitles_enabled(c,menu);
+        const unsigned opacity=enabled?alpha:alpha/3;
+        for(unsigned i=0;i<2;++i) {
+            const unsigned slot=40+i*4;
+            const float line=y+140.f*(i+1);
+            const int selected=enabled && catherine_config_pc_selected(menu) && catherine_config_pc.row==2+i;
+            const int on=catherine_config_setting(i?PC_FMV_SUBTITLES:PC_CUTSCENE_SUBTITLES,0);
+            heading=*c;
+            heading.x[0]=LD64(menu+0x180);heading.x[1]=0x1c;
+            heading.x[2]=0xffffff00u|opacity;heading.x[3]=0x37;
+            heading.v[0]=catherine_config_pc_bits(240.f);
+            heading.v[1]=catherine_config_pc_bits(line-70.f);
+            heading.v[2]=heading.v[3]=0x3f800000u;
+            f_700008fd00(&heading);
+            pc_draw_text_impl(c,slot,i?"FMV Subtitles":"Cutscene Subtitles",322.f,line-70.f,1.5f,(enabled?0xffffff00u:0x99999900u)|alpha,1);
+            pc_draw_choice(c,menu,slot+1,"On",332.f,line,190.f,1.f,on,opacity,1);
+            pc_draw_text_scaled(c,slot+2,"/",532.f,line,.9f,0xffffff00u|opacity);
+            pc_draw_choice(c,menu,slot+3,"Off",552.f,line,190.f,1.f,!on,opacity,1);
+            if(selected)pc_draw_text(c,16,i?"Shows subtitles in pre-rendered videos.":"Shows subtitles during real-time cutscenes.",247.f,915.f+offset,0xffffff00u|alpha);
+        }
+        for(unsigned i=0;i<2;i++) {
+            const float line=y+140.f*(i+1);
+            const int volume=catherine_config_setting(i?PC_VOICE_VOLUME:PC_MUSIC_VOLUME,0);
+            heading=*c;
+            heading.x[0]=LD64(menu+0x180);heading.x[1]=0x1c;
+            heading.x[2]=0xffffff00u|alpha;heading.x[3]=0x37;
+            heading.v[0]=catherine_config_pc_bits(990.f);
+            heading.v[1]=catherine_config_pc_bits(line-70.f);
+            heading.v[2]=heading.v[3]=0x3f800000u;
+            f_700008fd00(&heading);
+            pc_draw_text_impl(c,48+i,i?"Voice & Effects":"Music Volume",1072.f,line-70.f,1.5f,0xffffff00u|alpha,1);
+            PcControlRectContext track={c,menu};
+            for(int j=0;j<20;j++)
+                pc_control_rect(&track,1072.f+j*24.f,line+13.f,20.f,16.f,(j*5<volume?0xff008000u:0x77777700u)|alpha);
+            pc_control_rect(&track,1067.f+volume*4.8f,line+4.f,10.f,34.f,0xffffff00u|alpha);
+            char number[8];snprintf(number,sizeof number,"%d",volume);
+            pc_draw_text_scaled(c,50+i,number,1582.f,line,1.f,0xffffff00u|alpha);
+        }
+        if (catherine_config_pc_selected(menu)&&catherine_config_pc.row==1)
             pc_draw_text(c,16,catherine_russian_language_restart()?"Restart the game to switch to or from Russian.":"Applies the text language when you save settings.",247.0f,915.0f+offset,0xffffff00u|alpha);
         return;
     }
@@ -2144,7 +2219,13 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
             pc_bindings_brush(c,menu,249.f,y-13.5f,1.f,0x76767600u|alpha);
         const char *value=values[choice][catherine_config_setting(pc_config_graphics_field(tab,row),0)];
         if(graphics_page){
-            pc_draw_text_impl(c,i*2,labels[choice],322.f,y,1.f,0xffffff00u|alpha,1);
+            float scale=1.f;
+            if(choice==16) {
+                pc_draw_text_impl(c,i*2,labels[choice],322.f,y,1.f,0,1);
+                const float width=pc_bindings_footer_width(c,pc_text[i*2].handle);
+                if(width>405.f)scale=405.f/width;
+            }
+            pc_draw_text_impl(c,i*2,labels[choice],322.f,y,scale,0xffffff00u|alpha,1);
         } else {
             pc_draw_text(c,i*2,labels[choice],322.f,y,0xffffff00u|alpha);
         }
@@ -2173,7 +2254,8 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
             "Keeps textures clearer when viewed at an angle.","Sets the resolution of the depth-of-field blur effect.",
             "Toggles the nightmare edge distortion effect.","Renders twice the width and height, then downsamples.","Shows the frame-rate counter in the selected screen corner.",
             "Uses the Classic font in supported languages when saved.",
-            "Skips startup logos and opening videos on the next launch."
+            "Skips startup logos and opening videos on the next launch.",
+            "Hides the Golden Playhouse logo during cutscenes."
         };
         const unsigned choice=graphics_page?graphics_choices[catherine_config_pc.row]:display_choices[catherine_config_pc.row];
         // Keep help separate from the visible row text slots.

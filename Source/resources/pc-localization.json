@@ -1801,6 +1801,86 @@
       "ko": "Advanced",
       "ru": "Дополнительно"
     },
+    "Disable Cutscene Watermark": {
+      "fr": "Masquer le logo des cinématiques",
+      "de": "Logo in Zwischensequenzen aus",
+      "it": "Nascondi logo nei filmati",
+      "es": "Ocultar logo en cinemáticas",
+      "ja": "ムービーのロゴを非表示",
+      "zh-TW": "隱藏過場浮水印",
+      "ko": "컷신 워터마크 숨기기",
+      "ru": "Скрыть логотип в сценах"
+    },
+    "Hides the Golden Playhouse logo during cutscenes.": {
+      "fr": "Masque le logo Golden Playhouse pendant les cinématiques.",
+      "de": "Blendet das Golden Playhouse-Logo in Zwischensequenzen aus.",
+      "it": "Nasconde il logo Golden Playhouse durante i filmati.",
+      "es": "Oculta el logo de Golden Playhouse en las cinemáticas.",
+      "ja": "イベント中のゴールデン遊戯劇場のロゴを非表示にします。",
+      "zh-TW": "隱藏過場中的 GOLDEN 遊戲劇場標誌。",
+      "ko": "컷신에서 골든 유희극장 로고를 숨깁니다.",
+      "ru": "Скрывает логотип «Золотой театр» во время сцен."
+    },
+    "Music Volume": {
+      "fr": "Volume de la musique",
+      "de": "Musiklautstärke",
+      "it": "Volume musica",
+      "es": "Volumen de música",
+      "ja": "BGM音量",
+      "zh-TW": "音樂音量",
+      "ko": "음악 음량",
+      "ru": "Громкость музыки"
+    },
+    "Voice & Effects": {
+      "fr": "Voix et effets",
+      "de": "Stimmen & Effekte",
+      "it": "Voci ed effetti",
+      "es": "Voces y efectos",
+      "ja": "ボイス・効果音",
+      "zh-TW": "語音與音效",
+      "ko": "음성 및 효과음",
+      "ru": "Речь и эффекты"
+    },
+    "Cutscene Subtitles": {
+      "fr": "Sous-titres des cinématiques",
+      "de": "Untertitel in Zwischensequenzen",
+      "it": "Sottotitoli delle scene",
+      "es": "Subtítulos de cinemáticas",
+      "ja": "イベントシーンの字幕",
+      "zh-TW": "過場動畫字幕",
+      "ko": "컷신 자막",
+      "ru": "Субтитры в сценах"
+    },
+    "FMV Subtitles": {
+      "fr": "Sous-titres des vidéos",
+      "de": "Untertitel in Videos",
+      "it": "Sottotitoli dei video",
+      "es": "Subtítulos de vídeos",
+      "ja": "ムービーの字幕",
+      "zh-TW": "預錄影片字幕",
+      "ko": "동영상 자막",
+      "ru": "Субтитры в видеороликах"
+    },
+    "Shows subtitles during real-time cutscenes.": {
+      "fr": "Affiche les sous-titres des scènes en temps réel.",
+      "de": "Zeigt Untertitel in Echtzeit-Zwischensequenzen an.",
+      "it": "Mostra i sottotitoli nelle scene in tempo reale.",
+      "es": "Muestra subtítulos en escenas en tiempo real.",
+      "ja": "リアルタイムのイベントシーンに字幕を表示します。",
+      "zh-TW": "在即時演算的過場動畫中顯示字幕。",
+      "ko": "실시간으로 렌더링되는 컷신에 자막을 표시합니다.",
+      "ru": "Показывает субтитры в сценах на движке игры."
+    },
+    "Shows subtitles in pre-rendered videos.": {
+      "fr": "Affiche les sous-titres des vidéos précalculées.",
+      "de": "Zeigt Untertitel in vorgerenderten Videos an.",
+      "it": "Mostra i sottotitoli nei video preregistrati.",
+      "es": "Muestra subtítulos en vídeos prerenderizados.",
+      "ja": "収録済みのムービーに字幕を表示します。",
+      "zh-TW": "在預錄影片中顯示字幕。",
+      "ko": "사전 제작된 동영상에 자막을 표시합니다.",
+      "ru": "Показывает субтитры в заранее записанных видеороликах."
+    },
     "Skip Intro": {
       "fr": "Passer l’intro",
       "de": "Intro überspringen",

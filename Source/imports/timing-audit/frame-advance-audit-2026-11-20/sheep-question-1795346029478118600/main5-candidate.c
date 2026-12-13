@@ -26455,6 +26455,7 @@ L_70000f6e80:;
     if (x8 == 0) { goto L_70000f6a4c; }
     x30 = 0x70000f6e90ull; c->x[8] = x8; c->x[30] = x30; f_700009bed0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x30 = c->x[30];
     { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
+    if (!catherine_fmv_subtitles()) x8 = 1;
     (void)(fsub32(&F, (uint32_t)x8, 0x0ull));
     x0 = (uint32_t)((fc_sub32(&F, CC_EQ)) ? 0u : (uint32_t)(0u + 1));
     x30 = 0x70000f6ea0ull; c->x[0] = x0; c->x[8] = x8; c->x[30] = x30; f_700006c440(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x30 = c->x[30];
@@ -28028,6 +28029,9 @@ void f_70000f8430(Cpu *c) {
 
 void f_70000f8460(Cpu *c) {
     FN_ENTER(0x70000f8460ull);
+    // Timed table cues also reach this renderer directly from the decoder,
+    // bypassing the embedded subtitle check in the movie draw routine.
+    if (!catherine_fmv_subtitles() || LD8(LD64(LD64(0x7000cc9f60ull))+0x300)) return;
     Flags F = {0};
     uint64_t x0 = c->x[0], x1 = c->x[1], x8 = c->x[8], x19 = c->x[19], x30 = c->x[30], sp_ = c->sp;
     sp_ = (uint64_t)(sp_ - 0x70ull);
@@ -29370,6 +29374,14 @@ L_70000f969c:;
 
 // FMV tables use JP, KR, TC, EN, FR, IT, DE, ES. Keep selection and
 // the embedded-Japanese rendering gates on the same active text language.
+// Movies provide a single premixed soundtrack. Route it through Voice & Effects
+// and preserve the movie player's own mute on transitions.
+extern unsigned catherine_audio_levels(void);
+static inline void pc_movie_gain(Cpu *c) {
+    const unsigned gain=catherine_audio_levels()>>8;
+    if(gain!=100)FP_SETS(0,VSF32(0)*(gain*0.01f));
+}
+
 static inline unsigned catherine_movie_subtitle_language(void) {
     static const unsigned native[] = {3,4,6,5,7,0,2,1,3};
     const unsigned language=(unsigned)catherine_text_language_index();
@@ -29633,6 +29645,7 @@ L_70000f9a18:;
     { uint64_t ea = x19 + 0x8ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
     c->v[0] = 0x3f800000ull;
     { uint64_t ea = x19 + 0x720ull; ST64(ea, c->x[20]); }
+    pc_movie_gain(c);
     x30 = 0x70000f9a58ull; c->x[0] = x0; c->x[30] = x30; f_700033afc0(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x30 = c->x[30];
     x8 = (uint32_t)(0u | 0x4ull);
     goto L_70000f9ce0;
@@ -30000,6 +30013,7 @@ L_70000f9e94:;
 L_70000f9f68:;
     x30 = 0x70000f9f6cull; c->x[8] = x8; c->x[30] = x30; f_700009bed0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     { uint64_t ea = x0 + 0x300ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
+    if (!catherine_fmv_subtitles()) x8 = 1;
     if ((uint32_t)x8 == 0) { goto L_70000f9f8c; }
 L_70000f9f74:;
     { uint64_t ea = sp_ + 16; u128 a = LD64(ea), b = LD64(ea + 8); c->v[9] = a; c->v[8] = b; }
@@ -30246,6 +30260,7 @@ void f_70000fa1e0(Cpu *c) {
     if (x0 == 0) { goto L_70000fa1f0; }
     { uint64_t ea = x0 + 0x8ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
     if (x0 == 0) { goto L_70000fa1f0; }
+    pc_movie_gain(c);
     c->x[0] = x0; __attribute__((musttail)) return f_700033afc0(c);
 L_70000fa1f0:;
     c->x[0] = x0; return;

@@ -79,6 +79,11 @@ int catherine_native_walk_sample(void){
 }
 int catherine_beta_performance_scene(void){return int(native_performance_scene.load(std::memory_order_acquire));}
 int catherine_native_presentation_enabled(void){return native_presentation_active.load(std::memory_order_acquire)!=0;}
+// Subtitle visibility must also work when high-refresh motion is disabled.
+int catherine_story_scene_active(void){
+ return catherine::native_motion::story_scope(
+  [](uint64_t p,void*out,size_t n){return catherine_host_read(reinterpret_cast<const void*>(p),out,n)!=0;});
+}
 int catherine_native_story_enabled(void){return native_story_active.load(std::memory_order_acquire)!=0;}
 int catherine_native_walk_actor(uint64_t actor){
  if(!native_walk_active.load(std::memory_order_acquire)||!catherine_high_refresh_active()||actor<0x10000||actor>0x7ffffffff000ULL)return 0;

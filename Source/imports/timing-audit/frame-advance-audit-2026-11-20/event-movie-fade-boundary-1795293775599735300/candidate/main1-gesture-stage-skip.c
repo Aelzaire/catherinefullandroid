@@ -46689,6 +46689,8 @@ L_7000053de0:;
     c->x[1] = (uint32_t)(0u | 0x1ull);
     c->v[2] = 0x3f800000ull;
 L_7000053e0c:;
+    // Both fade paths converge here. x20 points to the Babel/Colosseum override.
+    if (!LD64(x20) && catherine_disable_cutscene_watermark()) goto L_7000053e20;
     VW(vu64, 1, 3, VREG(vu64, 2) | VREG(vu64, 2));
     c->x[2] = (uint32_t)(0u | (uint32_t)x19);
     c->x[3] = (uint32_t)(0u | (uint32_t)x19);
