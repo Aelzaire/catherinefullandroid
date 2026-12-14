@@ -8,13 +8,15 @@ static class Test
   string root=Path.Combine(Path.GetTempPath(),"catherine-update-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
   try
   {
-   string pack=Path.Combine(root,"assets.pak");File.WriteAllText(pack,"fixture");
+   string data=Directory.CreateDirectory(Path.Combine(root,"recompdata")).FullName;
+   GameUpdater.ExpectedRoot=root;
+   string pack=Path.Combine(data,"assets.pak");File.WriteAllText(pack,"fixture");
    foreach(string mode in new[]{"fast","skip","failure","no","skip-version","yes"})
    {
     GameUpdater.Mode=mode;GameUpdater.Applied=GameUpdater.Skipped=false;
     Console.SetIn(new StringReader(mode=="skip"?"skip\n":mode=="yes"?"yes\n":mode=="no"?"no\n":mode=="skip-version"?"skip-version\n":"play\n"));
     using var output=new StringWriter();Console.SetOut(output);using var cancel=new CancellationTokenSource();
-    var watch=Stopwatch.StartNew();int code=new DesktopSetup(root,pack,new LinuxSetupDialogs(),cancel).Run("2.0");string text=output.ToString();
+    var watch=Stopwatch.StartNew();int code=new DesktopSetup(data,pack,new LinuxSetupDialogs(),cancel).Run("2.0",root);string text=output.ToString();
     if(mode=="fast"&&text.Length!=0)throw new Exception("Fast check revealed a window");
     if(mode=="skip"&&(!text.Contains("V\t5\t")||watch.ElapsedMilliseconds>2200))throw new Exception("Slow-check Skip failed");
     if(mode=="failure"&&!text.Contains("V\t6\t"))throw new Exception("Failure prompt missing");
@@ -36,11 +38,14 @@ namespace Catherine.AssetSetup
  sealed class LinuxSetupDialogs {public void Report(ProgressState p){} public string? PickFile(string title)=>null;public string? PickDirectory()=>null;}
  sealed class GameUpdater:IDisposable
  {
-  public static string Mode="";public static bool Applied,Skipped;readonly CancellationToken token;
+  public static string ExpectedRoot="", Mode="";public static bool Applied,Skipped;readonly CancellationToken token;
   public string Version=>"v3.0";
   public string Notes=>"Fixture notes\nSecond line";
   public void SkipVersion(){Skipped=true;}
-  public GameUpdater(string root,string exe,Action<ProgressState> report,CancellationToken token){this.token=token;}
+  public GameUpdater(string root,string exe,Action<ProgressState> report,CancellationToken token){
+   if(root!=ExpectedRoot || exe!=Path.Combine(ExpectedRoot,"catherine"))throw new Exception("Updater targeted the data folder");
+   this.token=token;
+  }
   public bool Check(string version){if(Mode=="skip")Task.Delay(10000,token).GetAwaiter().GetResult();if(Mode=="failure")throw new IOException("Offline fixture");return Mode is "no" or "yes" or "skip-version";}
   public void DownloadAndApply(bool restart){Applied=true;}public void Dispose(){}
  }

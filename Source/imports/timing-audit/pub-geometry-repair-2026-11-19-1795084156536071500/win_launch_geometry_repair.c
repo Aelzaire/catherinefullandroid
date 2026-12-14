@@ -165,10 +165,29 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
     if (!filename)
         return startup_error(L"Could not locate the Catherine executable.", !redirected);
     filename[1] = L'\0';
-    if (!prepare_only && !game_path[0] && !catherine_dev_loader_pending() && catherine_check_game_updates()) return 0;
+
     wchar_t data[32768], manifest[32768];
     DWORD data_length = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", data, ARRAYSIZE(data));
     if(data_length>=ARRAYSIZE(data))return startup_error(L"The game data path is too long.",FALSE);
+    // A direct launch of a launcher install must use its settings even during the update check.
+    if (!data_length && !*pack_path && wcslen(directory) + ARRAYSIZE(L"recompdata\\assets.pak") <= ARRAYSIZE(manifest)) {
+        wcscpy_s(manifest, ARRAYSIZE(manifest), directory);
+        wcscat_s(manifest, ARRAYSIZE(manifest), L"assets.pak");
+        DWORD flags = GetFileAttributesW(manifest);
+        if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_DIRECTORY)) {
+            wcscpy_s(manifest, ARRAYSIZE(manifest), directory);
+            wcscat_s(manifest, ARRAYSIZE(manifest), L"recompdata\\assets.pak");
+            flags = GetFileAttributesW(manifest);
+            if (flags != INVALID_FILE_ATTRIBUTES && !(flags & FILE_ATTRIBUTE_DIRECTORY)) {
+                *wcsrchr(manifest, L'\\') = 0;
+                wcscpy_s(data, ARRAYSIZE(data), manifest);
+                data_length = (DWORD)wcslen(data);
+                if (_wputenv_s(L"RECOMPLAUNCHER_DATA", data))
+                    return startup_error(L"Could not select the launcher data directory.", FALSE);
+            }
+        }
+    }
+    if (!prepare_only && !game_path[0] && !catherine_dev_loader_pending() && catherine_check_game_updates()) return 0;
     if(!data_length && !profile_selected && !*pack_path){
         wchar_t current[32768],found[32768];DWORD n=GetCurrentDirectoryW(ARRAYSIZE(current),current);
         if(n&&n<ARRAYSIZE(current)&&find_auto_asset_pack(current,found,ARRAYSIZE(found))){wcscpy_s(data,ARRAYSIZE(data),current);data_length=n;}

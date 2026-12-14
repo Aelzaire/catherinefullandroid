@@ -8,7 +8,7 @@ static class EntryPoint
     static int Main(string[] args)
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-        string? requestedPack = null, updateVersion=null;
+        string? requestedPack = null, updateVersion=null, updateRoot=null;
         string? containerGame=null,containerUpdate=null,keys=null;
         var sources = new List<string>();
         bool downloadRussian = false, headless = false, scanOnly = false, nativeProgress = false, launcher = false, packed = false;
@@ -29,6 +29,7 @@ static class EntryPoint
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
+                    case "--update-root" when i+1<args.Length: updateRoot=Path.GetFullPath(args[++i]);break;
                     case "--update-version" when i+1<args.Length: updateVersion=args[++i];break;
                     case "--root" when i + 1 < args.Length:
                         root = Path.GetFullPath(args[++i]); break;
@@ -57,10 +58,11 @@ static class EntryPoint
                         throw new ArgumentException("Usage: CatherineAssetSetup [--root DIR] [--pack FILE] [--scan DIR]... [--headless] [--scan-only]");
                 }
 
+            updateRoot ??= root;
             var pack = requestedPack ?? Path.Combine(root, "assets.pak");
             dialogs = new LinuxSetupDialogs(root, headless, nativeProgress, cancellation);
             if(updateVersion!=null&&!headless&&!nativeProgress){
-                using var updater=new GameUpdater(root,Path.Combine(root,"catherine"),dialogs.Report,cancellation.Token);
+                using var updater=new GameUpdater(updateRoot,Path.Combine(updateRoot,"catherine"),dialogs.Report,cancellation.Token);
                 bool available=false;
                 try{available=updater.Check(updateVersion);}catch(Exception e)when(e is not OperationCanceledException){Console.Error.WriteLine("Update check skipped: "+e.Message);}
                 string decision=available?dialogs.ConfirmUpdate(updater):"";
@@ -75,7 +77,7 @@ static class EntryPoint
             InstallResource(Path.Combine(root, "assets-required-asian.json"), "Catherine.AssetSetup.AsianManifest");
             InstallResource(Path.Combine(root, "assets-required-russian.json"), "Catherine.AssetSetup.RussianManifest");
             InstallResource(Path.Combine(root, "assets-profiles.json"), "Catherine.AssetSetup.Profiles");
-            if(nativeProgress&&!headless)return new DesktopSetup(root,pack,dialogs,cancellation).Run(updateVersion);
+            if(nativeProgress&&!headless)return new DesktopSetup(root,pack,dialogs,cancellation).Run(updateVersion,updateRoot);
             AssetManifest? detected = File.Exists(pack)?AssetManifest.Load(AssetProfiles.ManifestPath(root,pack)):containerGame==null?AssetProfiles.DetectSources(root,sources,cancellation.Token):null;
             if(detected?.Locale=="ru"&&pack==Path.Combine(root,"assets.pak"))pack=Path.Combine(root,"assets-russian.pak");
             if (detected is not null && File.Exists(pack))

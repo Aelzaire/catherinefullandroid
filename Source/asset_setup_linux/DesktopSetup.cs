@@ -36,10 +36,10 @@ sealed class DesktopSetup
         File.WriteAllText(Path.Combine(root,"assets-setup-report.txt"),e.ToString());
         View(4,error);
     }
-    int Updates(string version)
+    int Updates(string version,string updateRoot)
     {
         using var checkCancel=CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-        using var updater=new GameUpdater(root,Path.Combine(root,"catherine"),Report,checkCancel.Token);
+        using var updater=new GameUpdater(updateRoot,Path.Combine(updateRoot,"catherine"),Report,checkCancel.Token);
         var check=Task.Run(()=>updater.Check(version),checkCancel.Token);
         bool shown=false;
         while(!check.IsCompleted)
@@ -71,11 +71,11 @@ sealed class DesktopSetup
         try{updater.DownloadAndApply(false);return 4;}
         catch(Exception e)when(e is not OperationCanceledException){View(6,"The update could not be installed. "+e.GetBaseException().Message);Read();return 0;}
     }
-    public int Run(string? version)
+    public int Run(string? version,string updateRoot)
     {
         try
         {
-            if(version!=null){int result=Updates(version);if(result!=0)return result;}
+            if(version!=null){int result=Updates(version,updateRoot);if(result!=0)return result;}
             if(File.Exists(pack)){new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,AssetManifest.Load(AssetProfiles.ManifestPath(root,pack))).EnsureShaders();return 0;}
             View(0,"What game files do you have?");
             while(true)

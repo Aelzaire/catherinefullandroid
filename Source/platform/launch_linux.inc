@@ -119,12 +119,15 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
     return WEXITSTATUS(status);
 }
 
-static int run_asset_setup(const char *root, char **argv) {
+static int run_asset_setup(const char *root, char **argv, char *install_root) {
     const char *hidden = getenv("NX_HEADLESS");
     int headless = prepare_only || game_source || (hidden && !strcmp(hidden, "1"));
     char *args[28] = {NULL, "--root", (char *)root};
     int count = 3;
-    if(!headless&&!getenv("CATHERINE_UPDATE_RESTARTED")&&!getenv("CATHERINE_SKIP_UPDATE_CHECK")){args[count++]="--update-version";args[count++]=(char*)catherine_app_version();}
+    if (!headless && !getenv("CATHERINE_UPDATE_RESTARTED") && !getenv("CATHERINE_SKIP_UPDATE_CHECK")) {
+        args[count++]="--update-version"; args[count++]=(char*)catherine_app_version();
+        args[count++]="--update-root"; args[count++]=install_root;
+    }
     unsetenv("CATHERINE_UPDATE_RESTARTED");
     if(requested_pack){args[count++]="--pack";args[count++]=requested_pack;}
     if (game_source) { args[count++] = "--container-game"; args[count++] = game_source; }
@@ -143,7 +146,7 @@ static int run_asset_setup(const char *root, char **argv) {
     if (status == 3)
         return asset_setup_error("Asset setup failed. Install KDialog or Zenity for desktop prompts and see assets-errors.log.");
     if(status==4){
-        char updated[4096];if(snprintf(updated,sizeof updated,"%s/catherine",root)>=(int)sizeof updated)return asset_setup_error("The updated executable path is too long.");
+        char updated[4096];if(snprintf(updated,sizeof updated,"%s/catherine",install_root)>=(int)sizeof updated)return asset_setup_error("The updated executable path is too long.");
         setenv("CATHERINE_UPDATE_RESTARTED","1",1);execv(updated,argv);
         return asset_setup_error("The update was installed. Restart Catherine to play.");
     }
@@ -171,7 +174,24 @@ int main(int argc, char **argv) {
         if(profile_selected||++i>=argc||(strcmp(argv[i],"western")&&strcmp(argv[i],"japanese")&&strcmp(argv[i],"asian")&&strcmp(argv[i],"russian")))return asset_setup_error("Use --profile western, --profile japanese --profile asian or --profile russian.");
         profile_selected=1;japanese_profile=!strcmp(argv[i],"japanese");asian_profile=!strcmp(argv[i],"asian");russian_profile=!strcmp(argv[i],"russian");
     }
+    char install_root[4096];
+    strcpy(install_root, executable);
     const char *requested_data = getenv("RECOMPLAUNCHER_DATA");
+    int explicit_pack = 0;
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "--assets-pak")) explicit_pack = 1;
+    if ((!requested_data || !*requested_data) && !explicit_pack) {
+        char candidate[4096];
+        struct stat info;
+        if (snprintf(candidate, sizeof candidate, "%s/assets.pak", executable) < (int)sizeof candidate &&
+            (stat(candidate, &info) || !S_ISREG(info.st_mode)) &&
+            snprintf(candidate, sizeof candidate, "%s/recompdata/assets.pak", executable) < (int)sizeof candidate &&
+            !stat(candidate, &info) && S_ISREG(info.st_mode)) {
+            *strrchr(candidate, '/') = 0;
+            if (setenv("RECOMPLAUNCHER_DATA", candidate, 1)) return 2;
+            requested_data = getenv("RECOMPLAUNCHER_DATA");
+        }
+    }
     if((!requested_data||!*requested_data)&&!profile_selected){char current[4096];if(getcwd(current,sizeof current)){char* found=find_auto_asset_pack(current);if(found){free(found);if(setenv("RECOMPLAUNCHER_DATA",current,1))return 2;requested_data=getenv("RECOMPLAUNCHER_DATA");}}}
     char primary_pack[4096];struct stat primary_info;long long primary_bytes=0;
     if(snprintf(primary_pack,sizeof primary_pack,"%s/assets.pak",requested_data&&*requested_data?requested_data:executable)<(int)sizeof primary_pack&&!stat(primary_pack,&primary_info))primary_bytes=primary_info.st_size;
@@ -254,13 +274,13 @@ int main(int argc, char **argv) {
     if(!profile_selected&&!pack)pack=find_auto_asset_pack(executable);
     requested_pack=pack?strdup(pack):NULL;
     if (chdir(executable)) { perror("Could not enter the game data directory"); return 2; }
-    if (prepare_only) return run_asset_setup(executable, argv);
+    if (prepare_only) return run_asset_setup(executable, argv, install_root);
 
     int restarted = getenv("CATHERINE_ASSET_SETUP_RESTART") != NULL;
     unsetenv("CATHERINE_ASSET_SETUP_RESTART");
     // Region identification and missing-shader preparation happen before the
     // global reader opens the archive, including for explicitly supplied packs.
-    if(!restarted)return run_asset_setup(executable,argv);
+    if(!restarted)return run_asset_setup(executable, argv, install_root);
     int packed = pack ? asset_pak_initialize_from_native_path(pack) : asset_pak_initialize();
     int has_shaders = packed == 1 && asset_pak_contains("spirv/results.tsv");
     int supplied = pack != NULL;

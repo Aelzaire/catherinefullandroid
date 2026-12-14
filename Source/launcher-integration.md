@@ -46,6 +46,10 @@ launch does not compare the package against known original-file fingerprints.
 
 `RECOMPLAUNCHER_DATA` selects the portable data directory for packages, saves,
 settings, logs and caches. Both launchers use the game's recompdata directory.
+When launching directly without a launcher data path or explicit package, the
+game checks for assets.pak beside the executable. If absent, recompdata/assets.pak
+selects recompdata as the working folder for the translation pack, INI files,
+saves, logs and caches. No existing files are moved.
 Supplied runtime libraries and artwork remain beside the executable. Preparation
 never changes the user's original game files, keys, saves or settings.
 

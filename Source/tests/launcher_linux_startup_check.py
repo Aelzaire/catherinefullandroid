@@ -1,5 +1,6 @@
 """Run native Linux startup against an embedded dummy setup tool, not the game."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -34,7 +35,13 @@ source = out / 'startup.c'
 source.write_text('''#include <wchar.h>
 #include "launch_linux.inc"
 int catherine_dev_save_isolate_startup(void){return 1;}
-int catherine_guest_main(void){puts("GUEST-STARTED");return 77;}
+int catherine_guest_main(void){
+    const char *expected=getenv("EXPECT_CWD");
+    char cwd[4096];
+    if(expected&&(!getcwd(cwd,sizeof cwd)||strcmp(cwd,expected)))return 92;
+    if(getenv("EXPECT_DATA")&&(!getenv("RECOMPLAUNCHER_DATA")||strcmp(getenv("RECOMPLAUNCHER_DATA"),expected)||
+       access("Russian.pak",F_OK)||access("catherine-settings.ini",F_OK)))return 93;
+    puts("GUEST-STARTED");return 77;}
 int catherine_linux_run(int (*guest)(void)){return guest();}
 int catherine_alt_build_mode(void){return 0;}
 const char* catherine_app_version(void){return "0.0.0-fixture";}
@@ -81,4 +88,24 @@ with tempfile.TemporaryDirectory(prefix='launcher paths ', dir=out) as temporary
     ordinary = dict(env); ordinary.pop('RECOMPLAUNCHER_DATA')
     run([], 77, ordinary, guest=True)
     assert (data/'cache/assets-setup-work').is_dir()
+    install = base / 'direct launch'
+    fallback = install / 'recompdata'
+    fallback.mkdir(parents=True)
+    exe = Path(shutil.copy2(exe, install))
+    for resource in out.glob('assets-*.json'):
+        shutil.copy2(resource, install)
+    for name in ('Russian.pak', 'catherine-settings.ini'):
+        (fallback/name).touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(install)), guest=True)
+    (fallback/'assets.pak').touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(fallback), EXPECT_DATA='1'), guest=True)
+    run([], 77, dict(env, EXPECT_PREPARE='0', EXPECT_CWD=str(data)), guest=True)
+    ui = dict(ordinary, EXPECT_CWD=str(fallback), NX_HEADLESS='0')
+    ui.pop('DISPLAY', None)
+    ui.pop('WAYLAND_DISPLAY', None)
+    output = run([], 77, ui, guest=True)
+    assert 'ARG:--update-root\nARG:' + str(install) + '\n' in output
+    assert 'ARG:--root\nARG:' + str(fallback) + '\n' in output
+    (install/'assets.pak').touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(install)), guest=True)
 print('Linux launcher startup passed: setup arguments/progress, Unicode/spaces, failure codes and ordinary launch.')

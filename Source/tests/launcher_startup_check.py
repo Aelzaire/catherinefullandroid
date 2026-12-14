@@ -4,6 +4,7 @@ Builds only a small test harness, never Catherine or its asset installer.
 """
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -30,7 +31,10 @@ source.write_text(r'''
 #include "SOURCE"
 #undef main
 #include <assert.h>
-int catherine_check_game_updates(void){return 0;}
+int catherine_check_game_updates(void){
+    if(getenv("EXPECT_DATA"))assert(_wgetenv(L"RECOMPLAUNCHER_DATA")&&!_wcsicmp(_wgetenv(L"EXPECT_CWD"),_wgetenv(L"RECOMPLAUNCHER_DATA")));
+    return 0;
+}
 void catherine_error_init(void){}
 void catherine_error_directory(const wchar_t* directory){(void)directory;}
 int catherine_dev_loader_pending(void){return 0;}
@@ -58,7 +62,12 @@ int catherine_asset_setup_launch(const wchar_t* pack,const wchar_t* game,const w
     puts("SETUP-CHECKED");
     return atoi(getenv("SETUP_RESULT"));
 }
-int fixture_guest_main(void){puts("GUEST-STARTED");return 77;}
+int fixture_guest_main(void){
+    if(getenv("EXPECT_DATA")){
+        assert(GetFileAttributesW(L"Russian.pak")!=INVALID_FILE_ATTRIBUTES);
+        assert(GetFileAttributesW(L"catherine-settings.ini")!=INVALID_FILE_ATTRIBUTES);
+    }
+    puts("GUEST-STARTED");return 77;}
 int main(void){return wWinMain(NULL,NULL,NULL,0);}
 '''.replace('SOURCE', unit['source']), encoding='utf-8')
 command = unit['command'][:unit['command'].index('-c')]
@@ -108,4 +117,18 @@ with tempfile.TemporaryDirectory(prefix='launcher paths ', dir=out) as temporary
     run([], 77, ordinary, guest=True)
     assert (data / 'assets-required.json').read_text() == '{}'
     assert not (data / 'cache').exists()
+    install = base / 'direct launch'
+    fallback = install / 'recompdata'
+    fallback.mkdir(parents=True)
+    exe = Path(shutil.copy2(exe, install))
+    for resource in out.glob('assets-*.json'):
+        shutil.copy2(resource, install)
+    for name in ('Russian.pak', 'catherine-settings.ini'):
+        (fallback/name).touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(install)), guest=True)
+    (fallback/'assets.pak').touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(fallback), EXPECT_DATA='1'), guest=True)
+    run([], 77, dict(env, EXPECT_PREPARE='0', EXPECT_CWD=str(data)), guest=True)
+    (install/'assets.pak').touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(install)), guest=True)
 print('Launcher startup passed: Unicode/spaces, optional update, failure codes, data paths, setup-only and ordinary launch.')
