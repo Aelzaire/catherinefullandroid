@@ -301,6 +301,28 @@ std::mutex input_lock;
 PadState pad_state[2]{};
 bool pad_connected[2]{true,false};
 SDL_GameController* controllers[2]{};
+rumble::Motors last_rumble[2]{};
+unsigned auto_controller = 2;
+
+void update_rumble(const std::array<std::string,2>& owners) {
+    rumble::Motors motors[2];
+    rumble::sample(window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS), motors);
+    static rumble::Clock::time_point refresh[2]{};
+    const auto now = rumble::Clock::now();
+    for (unsigned slot=0; slot<2; ++slot) {
+        if (!controllers[slot]) continue;
+        rumble::Motors value{};
+        for (unsigned player=0; player<2; ++player) {
+            if (owners[player]==controller_identity[slot].id ||
+                (owners[player]=="auto" && slot==auto_controller &&
+                 input_layout.load()!=unsigned(InputLayout::KeyboardMouse))) value=motors[player];
+        }
+        if (value==last_rumble[slot] && (!value || now<refresh[slot])) continue;
+        SDL_GameControllerRumble(controllers[slot],value.low,value.high,value ? 500 : 0);
+        last_rumble[slot]=value;
+        refresh[slot]=now+std::chrono::milliseconds(250);
+    }
+}
 std::array<bool, SDL_NUM_SCANCODES> keys{};
 unsigned mouse_buttons=0, wheel_key=0;
 uint64_t wheel_until=0;
@@ -396,10 +418,14 @@ void update_input() {
     static std::array<uint64_t,2> previous_buttons{};
     for (unsigned i=0;i<2;++i) {
         if (controllers[i]) live.push_back(raw[i]);
-        if (raw[i].buttons&~previous_buttons[i]) input_layout.store(unsigned(controller_identity[i].layout));
+        if (controllers[i] && (raw[i].buttons&~previous_buttons[i])) {
+            auto_controller=i;
+            input_layout.store(unsigned(controller_identity[i].layout));
+        }
         previous_buttons[i]=raw[i].buttons;
     }
     if (keyboard.buttons || keyboard.rx || keyboard.ry) input_layout.store(unsigned(InputLayout::KeyboardMouse));
+    update_rumble(owners);
     std::vector<catherine::MenuControllerInput> menu_controllers;
     for(unsigned i=0;i<2;++i)if(controllers[i])menu_controllers.push_back({controller_identity[i].id,raw[i]});
     const bool navigation=menu_navigation.load();
@@ -573,6 +599,8 @@ extern "C" int catherine_linux_run(int (*guest)()) {
                             std::lock_guard lock(input_lock);
                             controller_identity[&controller-controllers]={};
                         }
+                        if (auto_controller==unsigned(&controller-controllers)) auto_controller=2;
+                        last_rumble[&controller-controllers]={};
                         SDL_GameControllerClose(controller);controller=nullptr;
                     }
             if (event.type==SDL_WINDOWEVENT) {

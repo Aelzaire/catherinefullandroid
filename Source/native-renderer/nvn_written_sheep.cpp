@@ -467,11 +467,29 @@ __attribute__((target("avx,fma"))) void run_cpu_morph_fast(const float* source, 
 // bits, plus the midpoint just below the smallest normal (FTZ boundary).
 // Inputs are bounded by valid_skin_inputs and MXCSR is nearest with DAZ/FTZ.
 __attribute__((noinline)) static __m128 skin_madd_rare(__m128 a, __m128 b, __m128 c) {
+    // Recover the exact rounding error with TwoSum. A double midpoint
+    // needs only a single double ULP in the direction of the missing bits.
+    // This avoids the CRT's software fmaf on older CPUs even on tie-heavy meshes.
     alignas(16) float x[4], y[4], z[4];
     _mm_store_ps(x, a);
     _mm_store_ps(y, b);
     _mm_store_ps(z, c);
-    for (unsigned i = 0; i < 4; ++i) z[i] = std::fma(x[i], y[i], z[i]);
+    for (unsigned i = 0; i < 4; ++i) {
+        const double product = double(x[i]) * double(y[i]);
+        const double addend = z[i];
+        double sum = product + addend;
+        const double part = sum - product;
+        const double error = (product - (sum - part)) + (addend - part);
+        uint64_t bits;
+        std::memcpy(&bits, &sum, sizeof bits);
+        const uint64_t mag = bits & 0x7fffffffffffffffull;
+        if (error != 0 && ((mag & 0x1fffffffull) == 0x10000000ull ||
+                           mag == ((897ull << 52) - (1ull << 29)))) {
+            bits += (error < 0) == (sum < 0) ? 1 : -1;
+            std::memcpy(&sum, &bits, sizeof sum);
+        }
+        z[i] = float(sum);
+    }
     return _mm_load_ps(z);
 }
 
@@ -719,6 +737,11 @@ __attribute__((always_inline)) inline __m128 skin_dot(const SkinMatrix& m, __m12
     out = skin_madd<Hardware>(z, m.columns[2], out);
     if (translate) {
         const __m128 w = _mm_shuffle_ps(v, v, 0xff);
+        // Homogeneous positions normally have w=1. Multiplication by one
+        // is exact, so a single packed add gives identical fused rounding.
+        if constexpr (!Hardware) {
+            if (_mm_cvtss_f32(w) == 1.f) return _mm_add_ps(m.columns[3], out);
+        }
         out = skin_madd<Hardware>(w, m.columns[3], out);
     }
     return out;
@@ -737,12 +760,37 @@ __attribute__((always_inline)) inline void skin_range(const float* source, const
         const SkinJoints& joints = validated_joints[i];
         const __m128 p = _mm_loadu_ps(s), n = _mm_loadu_ps(s + 4);
         const __m128 t = tangent ? _mm_loadu_ps(s + 8) : _mm_setzero_ps();
-        const SkinMatrix& first = matrices[joints[1]];
-        const __m128 initial_weight = _mm_set1_ps(weights[1]);
-        __m128 pos = _mm_mul_ps(skin_dot<Hardware>(first, p, true), initial_weight);
-        __m128 normal = _mm_mul_ps(skin_dot<Hardware>(first, n, false), initial_weight);
-        __m128 tang = tangent ? _mm_mul_ps(skin_dot<Hardware>(first, t, false), initial_weight) : _mm_setzero_ps();
+        // A zero-weight contribution can only change the sign of -0.
+        // Preserve those rare lanes by doing the original calculation.
+        auto negative_zero = [](__m128 a, __m128 b, __m128 c) {
+            const auto mask = _mm_set1_epi32(int(0x80000000u));
+            const auto match = [mask](__m128 v) { return _mm_cmpeq_epi32(_mm_castps_si128(v), mask); };
+            const auto hits = _mm_or_si128(match(a), _mm_or_si128(match(b), match(c)));
+            return (_mm_movemask_ps(_mm_castsi128_ps(hits)) & 7) != 0;
+        };
+        // The shader accumulates bones in order 1,0,2,3. Rigid vertices
+        // usually have only weight 0, so start there when weight 1 is zero.
+        unsigned start = 1;
+        if constexpr (!Hardware) if (weights[1] == 0) start = 0;
+        const auto initial = [&](unsigned index, __m128& pos, __m128& normal, __m128& tang) {
+            const auto& first = matrices[joints[index]];
+            const auto w = _mm_set1_ps(weights[index]);
+            pos = _mm_mul_ps(skin_dot<Hardware>(first, p, true), w);
+            normal = _mm_mul_ps(skin_dot<Hardware>(first, n, false), w);
+            if (tangent) tang = _mm_mul_ps(skin_dot<Hardware>(first, t, false), w);
+        };
+        __m128 pos, normal, tang = _mm_setzero_ps();
+        initial(start, pos, normal, tang);
+        if constexpr (!Hardware) {
+            if (!start && negative_zero(pos, normal, tang)) {
+                start = 1;
+                initial(start, pos, normal, tang);
+            }
+        }
         for (uint32_t b : {0u, 2u, 3u}) {
+            if constexpr (!Hardware) {
+                if ((!b && !start) || (weights[b] == 0 && !negative_zero(pos, normal, tang))) continue;
+            }
             const SkinMatrix& m = matrices[joints[b]];
             const __m128 w = _mm_set1_ps(weights[b]);
             pos = skin_madd<Hardware>(w, skin_dot<Hardware>(m, p, true), pos);
@@ -777,7 +825,9 @@ __attribute__((always_inline)) inline void skin_kernel(const float* source, cons
     if constexpr (!Hardware) {
         // Snapshot the palette once. Each helper reads validated joint indices
         // and writes only its own vertices. Pool::run joins before publication.
-        constexpr uint32_t chunk = 256;
+        // Software FMA is heavier per vertex. Keep all helpers busy even
+        // on the smaller character meshes in the Stray Sheep.
+        constexpr uint32_t chunk = 96;
         if (count >= 2 * chunk && parallel80::Pool::get().on()) {
             struct Job {
                 const float* src;

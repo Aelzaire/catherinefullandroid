@@ -33,6 +33,24 @@ static HANDLE network_state_event, network_completion_event;
 static unsigned applet_messages;
 static uint32_t controller_styles;
 static int controller_active;
+extern void graphics_rumble(const uint32_t* handles, const float* values, unsigned count);
+
+// HID 206 supplies two input pointer (HIPC X) descriptors. Copy only a
+// matching, bounded pair of arrays before the IPC reply overwrites the request.
+static int vibration_read(const uint32_t* d, void* out, size_t bytes) {
+    uint64_t addr = d[1] | ((uint64_t)((d[0] >> 12) & 15) << 32) | ((uint64_t)((d[0] >> 6) & 63) << 36);
+    size_t got = 0;
+    return addr && addr <= (1ull << 39) - bytes &&
+           ReadProcessMemory(GetCurrentProcess(), (const void*)(uintptr_t)addr, out, bytes, &got) && got == bytes;
+}
+static void vibration_batch(const uint32_t* d) {
+    uint32_t handles[16];
+    float values[16*4];
+    unsigned bytes = d[0] >> 16;
+    if (!bytes || bytes > sizeof handles || bytes % 4 || (d[2] >> 16) != bytes * 4) return;
+    if (vibration_read(d, handles, bytes) && vibration_read(d + 2, values, bytes * 4))
+        graphics_rumble(handles, values, bytes / 4);
+}
 static struct {unsigned char *data;uint64_t size;} storage[32];
 static unsigned storage_count;
 static unsigned library_applet_id;
@@ -545,6 +563,13 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
         reply(m,0,301,0);
         m[2]=2;
     } else if (handle == HID && (command==201 || command==206) && !is_domain[session]) {
+        if (command == 201 && payload + 9 <= pos + words) {
+            float values[4];
+            memcpy(values, m + payload + 5, sizeof values);
+            graphics_rumble(m + payload + 4, values, 1);
+        } else if (command == 206 && ((m[0] >> 16) & 15) == 2) {
+            vibration_batch(m + descriptor);
+        }
         reply(m,0,0,0);
     } else if (handle == HID && command==205 && !is_domain[session]) {
         reply(m,0,0,1);
@@ -556,7 +581,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
                (command==100 || command==102 || command==103 || command==104 || command==109 || command==120)) {
         if(command==100 && payload+5<=pos+words)controller_styles=m[payload+4];
         if(command==103 || command==109)controller_active=1;
-        if(command==104)controller_active=0;
+        if(command==104){controller_active=0;graphics_rumble(NULL,NULL,0);}
         reply(m,0,0,0);
     } else if (handle == HID && !is_domain[session] && command==101) {
         reply(m,0,0,controller_styles);

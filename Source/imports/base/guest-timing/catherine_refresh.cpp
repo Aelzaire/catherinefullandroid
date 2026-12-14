@@ -1130,6 +1130,7 @@ extern "C" int catherine_black_bar_ultrawide_enabled(void) {
 }
 
 
+#include "C:/catherine/recomp/Source/platform/rumble.h"
 extern "C" void catherine_load_native_config(unsigned char* game, int load_campaign_defaults) {
     using namespace catherine;
     auto& state = runtime();
@@ -1150,6 +1151,7 @@ extern "C" void catherine_load_native_config(unsigned char* game, int load_campa
         }
         if (i >= 2 || load_campaign_defaults) apply_native(game, option, *state.native[i]);
     }
+    rumble::enabled.store(game[0x2f4] == 0);
     if (missing && !write_settings(state.path, state.values, state.devmenu, state.native, state.black_bar_ultrawide))
         std::fprintf(stderr, "Could not initialize catherine-settings.ini\n");
 }
@@ -1167,6 +1169,7 @@ extern "C" int catherine_save_native_config(const unsigned char* game, int campa
     }
     if (!write_settings(state.path, state.values, state.devmenu, next, state.black_bar_ultrawide)) return 0;
     state.native = next;
+    rumble::enabled.store(game[0x2f4] == 0);
     state.publish_cutscene_settings();
     state.classic_font.store(state.values.classic_font,std::memory_order_release);
     state.config_original = state.values;

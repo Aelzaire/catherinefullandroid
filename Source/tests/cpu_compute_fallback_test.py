@@ -144,6 +144,16 @@ static void check_software_path(){
  float out[4];
  _mm_storeu_ps(out,skin_madd<false>(_mm_loadu_ps(a),_mm_loadu_ps(b),_mm_loadu_ps(c)));
  for(int i=0;i<4;i++)assert(bits(out[i])==bits(skin_reference::ftz(std::fma(a[i],b[i],c[i]))));
+ // Exercise midpoint repair with both signs of the rounding residual.
+ for(int e=-100;e<=100;e+=5){
+  float scale=std::ldexp(1.f,e);
+  float tiny=std::ldexp(scale,-68);
+  float terms[]={tiny,-tiny,0.f,-scale};
+  const __m128 left=_mm_set1_ps(1.5f*scale);
+  const __m128 right=_mm_set1_ps(0x1.000002p0f);
+  _mm_storeu_ps(out,skin_madd<false>(left,right,_mm_loadu_ps(terms)));
+  for(unsigned k=0;k<4;k++)assert(bits(out[k])==bits(std::fma(1.5f*scale,0x1.000002p0f,terms[k])));
+ }
  std::mt19937 rng(49);
  for(bool tangent:{false,true}){
   unsigned in=tangent?20:16,stride=tangent?12:8;
@@ -158,9 +168,23 @@ static void check_software_path(){
   for(unsigned i:{0u,n-1})for(unsigned k=0;k<3;k++)src[i*in+(tangent?8:0)+k]=f(0xffc00000u);
   if(!tangent)src[3]=src[(n-1)*in+3]=1.f;
   auto expected=dst;
-  skin_reference::run((const uint32_t*)src.data(),(const uint32_t*)pal.data(),(uint32_t*)expected.data(),n,tangent,joints.data());
-  skin_kernel<false>(src.data(),pal.data(),dst.data(),n,16,tangent,joints.data());
-  assert(!memcmp(dst.data(),expected.data(),dst.size()*4));
+  auto compare=[&](){
+   skin_reference::run((const uint32_t*)src.data(),(const uint32_t*)pal.data(),(uint32_t*)expected.data(),n,tangent,joints.data());
+   skin_kernel<false>(src.data(),pal.data(),dst.data(),n,16,tangent,joints.data());
+   assert(!memcmp(dst.data(),expected.data(),dst.size()*4));
+  };
+  compare();
+  // Cover rigid vertices, every sparse weight mask, signed zeros and
+  // subnormals, including partial chunks and canonical xyz sentinels.
+  for(unsigned i=0;i<n;++i){
+   if(i%2)src[i*in+3]=1.f;
+   float* w=src.data()+i*in+(tangent?12:8);
+   for(unsigned j=0;j<4;++j){
+    if(!(i & (1u<<j)))w[j]=f(((i>>4)&1)*0x80000000u+((i>>5)&1));
+    else if((i%16)==1)w[j]=1.f;
+   }
+  }
+  compare();
  }
 }
 #endif

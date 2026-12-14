@@ -1,3 +1,7 @@
+#include "C:/catherine/recomp/Source/platform/rumble.h"
+extern "C" void graphics_rumble(const uint32_t* handles, const float* values, unsigned count) {
+    rumble::receive(handles, values, count);
+}
 #include "C:/catherine/recomp/Source/platform/screenshot.h"
 #include "C:/catherine/recomp/Source/platform/performance_control.h"
 #ifdef _WIN32
@@ -58,6 +62,7 @@
 #include "camera_input_policy.h"
 #include "gui.h"
 #include "windows_gamecontrollers.h"
+#include "C:/catherine/recomp/Source/platform/rumble_win.h"
 static_assert(PC_RESET_KEYBOARD-PC_KEY_BINDING==catherine::kKeyboardBindings);
 #endif
 
@@ -123,6 +128,9 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 void exit_thread() { ExitThread(0); }
 extern "C" void catherine_freeze_saves(void);
 void exit_process(int code) {
+#ifdef CATHERINE_HIGH_REFRESH_BUILD
+    rumble::dispatcher.shutdown();
+#endif
     if (!code) catherine_freeze_saves();
     ExitProcess(UINT(code));
 }
@@ -501,7 +509,13 @@ static std::atomic<unsigned> g_raw_player_pad[2]{};
 static std::atomic<unsigned> g_connected_players{1};
 unsigned connected_player_count() noexcept{return g_connected_players.load(std::memory_order_acquire);}
 extern "C" int catherine_multiplayer_available(){return connected_player_count()>=2;}
-struct ControllerSnapshot {std::string identity,name;PadState state{};InputLayout layout=InputLayout::Xbox;};
+struct ControllerSnapshot {
+    std::string identity,name;
+    PadState state{};
+    InputLayout layout=InputLayout::Xbox;
+    unsigned xinput_slot=~0u;
+    bool bluetooth=false;
+};
 static std::mutex g_controllers_mutex;
 static std::vector<ControllerSnapshot> g_controllers;
 static std::vector<ControllerSnapshot> controller_snapshots(){std::lock_guard lock(g_controllers_mutex);return g_controllers;}
@@ -1191,7 +1205,7 @@ static void suppress_overlay_game_input(PadState (&players)[2]) {
 static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2]) {
     auto config=catherine::host_settings();
     std::vector<ControllerSnapshot> controllers;
-    for(const auto&device:g_dualsense.snapshots())controllers.push_back({device.identity,device.name,device.state,InputLayout::PlayStation});
+    for(const auto&device:g_dualsense.snapshots())controllers.push_back({device.identity,device.name,device.state,InputLayout::PlayStation,~0u,device.bluetooth});
     const bool has_direct_dualsense=!controllers.empty();
     bool wgi_available=false;
     for(const auto&device:windows_controllers(wgi_available)){
@@ -1212,7 +1226,7 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
                 endpoint.pop_back();identity="xinput-audio:"+endpoint;
             }
         }
-        controllers.push_back({identity,"Xbox Controller "+std::to_string(slot+1),state,InputLayout::Xbox});
+        controllers.push_back({identity,"Xbox Controller "+std::to_string(slot+1),state,InputLayout::Xbox,slot});
     }
     std::sort(controllers.begin(),controllers.end(),[](const auto&a,const auto&b){return a.identity<b.identity;});
     // Number identical direct devices without replacing their persistent identity.
@@ -1256,6 +1270,19 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
         if(std::none_of(controllers.begin(),controllers.end(),[&](const auto&d){return d.identity==it->first;}))it=previous.erase(it);else ++it;
     }
     const auto p1_source=g_p1_input_owner.select(config.input_devices[0],controllers,g_camera_keyboard_serial.load(std::memory_order_acquire),0);
+    rumble::Motors motors[2];
+    rumble::sample(focused, motors);
+    rumble::Target targets[2];
+    for (unsigned player=0; player<2; ++player) {
+        if (!motors[player]) continue;
+        const auto& stored = config.input_devices[player];
+        const auto& id = stored=="auto" ? p1_source.identity : stored;
+        for (const auto& device : controllers) if (device.identity==id) {
+            targets[player]={id,device.xinput_slot,device.bluetooth};
+            break;
+        }
+    }
+    rumble::dispatcher.update(targets, motors);
     static uint64_t mouse_source_generation=0;
     if(mouse_source_generation!=p1_source.generation){
         mouse.x=mouse.y=0;

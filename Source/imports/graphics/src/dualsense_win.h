@@ -74,6 +74,7 @@ struct DirectController {
     std::string identity;
     std::string name;
     PadState state{};
+    bool bluetooth=false;
 };
 class DualSenseInput {
 public:
@@ -101,7 +102,7 @@ public:
         }
         std::sort(next.begin(),next.end(),[](const auto&a,const auto&b){return a.identity<b.identity;});
         AcquireSRWLockExclusive(&lock_);
-        for(auto& device:next)for(const auto& old:devices_)if(device.identity==old.identity)device.state=old.state;
+        for(auto& device:next)for(const auto& old:devices_)if(device.identity==old.identity){device.state=old.state;device.bluetooth=old.bluetooth;}
         devices_=std::move(next);connected_.store(!devices_.empty(),std::memory_order_relaxed);
         ReleaseSRWLockExclusive(&lock_);
     }
@@ -124,7 +125,7 @@ public:
         if(!decode_dualsense_report(data.data()+payload+(hid.dwCount-1)*hid.dwSizeHid,hid.dwSizeHid,latest))return false;
         AcquireSRWLockExclusive(&lock_);
         bool found=false;
-        for(auto&device:devices_)if(device.handle==raw.header.hDevice){device.state=latest;found=true;break;}
+        for(auto&device:devices_)if(device.handle==raw.header.hDevice){device.state=latest;device.bluetooth=hid.dwSizeHid!=64;found=true;break;}
         ReleaseSRWLockExclusive(&lock_);return found;
     }
     std::vector<DirectController> snapshots() {
