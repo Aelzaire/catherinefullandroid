@@ -4,7 +4,7 @@ Runtime libraries can contain CPUID-dispatched kernels. Those are reported by
 symbol, rather than treating their presence as an unconditional requirement.
 """
 from pathlib import Path
-import argparse,bisect,collections,hashlib,json,re
+import argparse,bisect,collections,hashlib,json,re,struct
 import capstone,pefile
 from asset_decoder_isa import guarded_asset_kernel
 from skin_kernel_isa import guarded_skin_kernel
@@ -25,6 +25,26 @@ if mapping.exists():
   isa=re.match(r'\s*[0-9a-f]+:[0-9a-f]+\s+__isa_available\s+([0-9a-f]{12,16})\s',line,re.I)
   if isa:isa_available=int(isa[1],16)
 addresses=sorted(symbols)
+
+def bitwise_jump_table(start):
+ # MSVC places 12 image-relative switch targets after BitwisePass in .text.
+ # At some image layouts the second byte decodes as XOP vprotd. Verify the
+ # bounds check, image-base load, indexed dispatch and targets before skipping.
+ i=bisect.bisect_left(addresses,start)
+ if not i:return False
+ fn=addresses[i-1]
+ if not symbols[fn].startswith('?BitwisePass@val@spvtools@@') or origins[fn]!=origins[start]:return False
+ if start-fn>65536 or start%4:return False
+ rva=start-pe.OPTIONAL_HEADER.ImageBase
+ block=pe.get_data(rva-(start-fn),start-fn+48)
+ if len(block)!=start-fn+48:return False
+ code=block[:-48]
+ pos=code.find(b'\x8b\x8c\x82'+struct.pack('<I',rva)+b'\x48\x03\xca\xff\xe1')
+ if pos<20 or code[pos-20:pos-15]!=b'\x83\xf8\x0b\x0f\x87':return False
+ if code[pos-7:pos-4]!=b'\x48\x8d\x15' or fn+pos+struct.unpack_from('<i',code,pos-4)[0]!=pe.OPTIONAL_HEADER.ImageBase:return False
+ return all(fn+pos+12<=pe.OPTIONAL_HEADER.ImageBase+x<start for x in struct.unpack('<12I',block[-48:]))
+
+tables={s for s in addresses if origins[s]=='SPIRV-Tools:validate_bitwise.obj' and symbols[s].startswith('$LN') and bitwise_jump_table(s)}
 dis=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);dis.skipdata=True
 details=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);details.detail=True
 new_groups={X86_GRP_AVX2,X86_GRP_AVX512,X86_GRP_F16C,X86_GRP_FMA,X86_GRP_FMA4,X86_GRP_XOP}
@@ -52,6 +72,7 @@ for section in pe.sections:
   if mnemonic not in extra and 'pclmul'not in mnemonic and not newer_vector(mnemonic,data[address-base:address-base+size]):continue
   index=bisect.bisect_right(addresses,address)-1
   start=addresses[index] if index>=0 else address
+  if start in tables and address+size<=start+48:continue
   symbol=(symbols[start]+'#'+hex(start))if index>=0 else hex(address)
   encoded=data[address-base:address-base+size]
   if encoded[0]==0x62:evex_functions.add(symbol)
@@ -94,7 +115,7 @@ for key in project:
   accepted=guarded_gc_kernel(f['symbol'],f['instructions'],f['origin'],pe.__data__[offset:offset+end-start],start,locations[key],isa_available)
  if accepted:setup.append(key)
 project=[name for name in project if name not in setup]
-report=dict(passed=not project,dispatched_setup_runtime_functions=setup,dispatched_avx2_functions=dispatched,dispatched_asset_decoder_functions=assets,dispatched_fma_functions=fma,dispatched_skin_helpers=skin,cpu_baseline='x86-64-v2 + AVX'if a.allow_avx else 'x86-64-v2',exe=str(a.exe.resolve()),exe_sha256=hashlib.sha256(a.exe.read_bytes()).hexdigest(),decoded_instructions=total,skipped_bytes=skipped,functions=functions,project_functions_with_newer_instructions=project)
+report=dict(passed=not project,verified_jump_tables=[hex(x) for x in sorted(tables)],dispatched_setup_runtime_functions=setup,dispatched_avx2_functions=dispatched,dispatched_asset_decoder_functions=assets,dispatched_fma_functions=fma,dispatched_skin_helpers=skin,cpu_baseline='x86-64-v2 + AVX'if a.allow_avx else 'x86-64-v2',exe=str(a.exe.resolve()),exe_sha256=hashlib.sha256(a.exe.read_bytes()).hexdigest(),decoded_instructions=total,skipped_bytes=skipped,functions=functions,project_functions_with_newer_instructions=project)
 a.report.parent.mkdir(parents=True,exist_ok=True);a.report.write_text(json.dumps(report,indent=2))
 print(json.dumps(dict(decoded=total,runtime_dispatch_functions=len(found)-len(project),project_functions=project,report=str(a.report))),flush=True)
 raise SystemExit(bool(project))
