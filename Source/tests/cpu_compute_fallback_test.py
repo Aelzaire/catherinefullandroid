@@ -133,7 +133,41 @@ static void canonical_cases(){
  puts("GPU-independent canonical input, scalar/FMA parity, tails and malformed-input checks passed");
 }
 
+#ifdef TEST_AVX_SKIN
+static void check_software_path(){
+ const SkinMxcsr rounding;
+ // A product exactly halfway between floats, plus a contribution too
+ // small for binary64. Test both signs and the FTZ boundary.
+ const float a[]={1.5f,-1.5f,0x1p-126f,0x1p-126f};
+ const float b[]={0x1.000002p0f,0x1.000002p0f,-0x1p-24f,-0x1p-23f};
+ const float c[]={-0x1p-80f,0x1p-80f,0x1p-126f,0x1p-126f};
+ float out[4];
+ _mm_storeu_ps(out,skin_madd<false>(_mm_loadu_ps(a),_mm_loadu_ps(b),_mm_loadu_ps(c)));
+ for(int i=0;i<4;i++)assert(bits(out[i])==bits(skin_reference::ftz(std::fma(a[i],b[i],c[i]))));
+ std::mt19937 rng(49);
+ for(bool tangent:{false,true}){
+  unsigned in=tangent?20:16,stride=tangent?12:8;
+  constexpr unsigned n=1025;
+  std::vector<float> src(n*in),pal(16*16),dst(n*stride+8);
+  auto random_float=[&](){return std::ldexp(float(int(rng()%20001)-10000)/10000.f,int(rng()%156)-126);};
+  for(auto& x:src)x=random_float();
+  for(auto& x:pal)x=random_float();
+  for(auto& x:dst)x=random_float();
+  std::vector<SkinJoints> joints(n);
+  for(auto& v:joints)for(auto& j:v)j=rng()%16;
+  for(unsigned i:{0u,n-1})for(unsigned k=0;k<3;k++)src[i*in+(tangent?8:0)+k]=f(0xffc00000u);
+  if(!tangent)src[3]=src[(n-1)*in+3]=1.f;
+  auto expected=dst;
+  skin_reference::run((const uint32_t*)src.data(),(const uint32_t*)pal.data(),(uint32_t*)expected.data(),n,tangent,joints.data());
+  skin_kernel<false>(src.data(),pal.data(),dst.data(),n,16,tangent,joints.data());
+  assert(!memcmp(dst.data(),expected.data(),dst.size()*4));
+ }
+}
+#endif
 int main(int argc,char**argv){
+#ifdef TEST_AVX_SKIN
+ check_software_path();
+#endif
  assert(argc==2);unsigned mode=atoi(argv[1]);
  if(mode==1)host_features&=~(1u<<12);if(mode==2)host_features&=~(1u<<27);if(mode==3)host_xcr0=2;
  assert(catherine_cpu_compute_capable(all_features,6));
@@ -145,9 +179,10 @@ int main(int argc,char**argv){
 }
 '''
 out=ROOT/'Build/cpu-compute-fallback-test';out.mkdir(exist_ok=True)
-fixture=out/'fallback.cpp';fixture.write_text(prefix+admission+extra+enum+morph+fused+validator+main)
+kernel='#include "parallel_pool80.h"\nnamespace parallel80 = nx::nvn::parallel80;\n'+s[s.index('template<bool Hardware>',s.index('struct SkinMatrix')):s.index('#include "nvn_skin_fused.inc"')]
+fixture=out/'fallback.cpp';fixture.write_text('#define TEST_AVX_SKIN 1\n'+prefix+admission+extra+enum+morph+fused+validator+kernel+main)
 compiler=json.loads((ROOT/'Source/build-manifest.json').read_text())['linker']
 for profile,flags in [('automatic',['-DCATHERINE_COMPAT_CPU=1','-DCATHERINE_CPU_DISPATCH=1']),('standard',[])]:
  exe=out/(profile+'.exe')
- subprocess.run([compiler,'-std=c++20','-O2','-march=x86-64-v2','-mavx','-mno-avx2','-mno-fma','-ffp-contract=off','-D_CRT_SECURE_NO_WARNINGS','-I'+str(ROOT/'Source/native-renderer'),*flags,str(fixture),'-o',str(exe)],check=True)
+ subprocess.run([compiler,'-std=c++20','-O2','-march=x86-64-v2','-mavx','-mno-avx2','-mno-fma','-ffp-contract=off','-D_CRT_SECURE_NO_WARNINGS','-I'+str(ROOT/'Source/native-renderer'),*flags,'-I'+str(ROOT/'Source/imports/timing-audit/performance-2026-11-16/parallel80'),'-lsynchronization',str(fixture),'-o',str(exe)],check=True)
  for mode in range(4):subprocess.run([str(exe),str(mode)],check=True)

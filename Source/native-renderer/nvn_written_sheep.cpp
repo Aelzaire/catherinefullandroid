@@ -461,12 +461,55 @@ __attribute__((target("avx,fma"))) void run_cpu_morph_fast(const float* source, 
     _mm_setcsr(saved);
 }
 
+// On AVX-only CPUs the Windows runtime implements fmaf in software. Compute
+// four exact binary32 products in binary64, then add and narrow once. A rounded
+// double sum can double-round only at a float midpoint. Check the 29 discarded
+// bits, plus the midpoint just below the smallest normal (FTZ boundary).
+// Inputs are bounded by valid_skin_inputs and MXCSR is nearest with DAZ/FTZ.
+__attribute__((noinline)) static __m128 skin_madd_rare(__m128 a, __m128 b, __m128 c) {
+    alignas(16) float x[4], y[4], z[4];
+    _mm_store_ps(x, a);
+    _mm_store_ps(y, b);
+    _mm_store_ps(z, c);
+    for (unsigned i = 0; i < 4; ++i) z[i] = std::fma(x[i], y[i], z[i]);
+    return _mm_load_ps(z);
+}
+
+template<bool Hardware>
+__attribute__((always_inline)) inline __m128 skin_madd(__m128 a, __m128 b, __m128 c) {
+    if constexpr (Hardware) {
+        return __builtin_elementwise_fma(a, b, c);
+    } else {
+        const __m256d product = _mm256_mul_pd(_mm256_cvtps_pd(a), _mm256_cvtps_pd(b));
+        const __m256d sum = _mm256_add_pd(product, _mm256_cvtps_pd(c));
+        // Supply a normal exponent so DAZ cannot discard the masked bits.
+        const __m256d mask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x1fffffff));
+        const __m256d low = _mm256_or_pd(_mm256_and_pd(sum, mask), _mm256_set1_pd(1.0));
+        const __m256d tie = _mm256_cmp_pd(low, _mm256_set1_pd(1.0 + 0x1p-24), _CMP_EQ_OQ);
+        const __m256d mag = _mm256_andnot_pd(_mm256_set1_pd(-0.0), sum);
+        const __m256d boundary = _mm256_cmp_pd(mag, _mm256_set1_pd(0x1p-126 - 0x1p-150), _CMP_EQ_OQ);
+        if (__builtin_expect(_mm256_movemask_pd(_mm256_or_pd(tie, boundary)) != 0, 0))
+            return skin_madd_rare(a, b, c);
+        return _mm256_cvtpd_ps(sum);
+    }
+}
+
 // Admission is independent of FMA. Only the optimized implementation needs it.
 void run_cpu_morph(const float* source, const float* base, float* dest, uint32_t count,
                    float weight, uint32_t dest_words, uint32_t base_words) {
     static const bool fast = catherine_cpu_compute_host_supported() && !std::getenv("CATHERINE_TEST_CPU_SKIN_BASELINE");
     if (fast) run_cpu_morph_fast(source, base, dest, count, weight, dest_words, base_words);
-    else skin_reference::morph(source, base, dest, count, weight, dest_words, base_words);
+    else {
+        skin_reference::Rounding rounding;
+        const __m128 w = _mm_set1_ps(weight);
+        for (uint32_t i = 0; i < count; ++i) {
+            float* dst = dest + uint64_t(i) * dest_words;
+            const __m128 src = _mm_loadu_ps(source + uint64_t(i) * 4);
+            const __m128 initial = _mm_loadu_ps(base + uint64_t(i) * base_words);
+            const __m128 out = skin_madd<false>(src, w, initial);
+            _mm_storeu_ps(dst, _mm_blend_ps(_mm_loadu_ps(dst), out, 7));
+        }
+    }
 }
 
 
@@ -666,34 +709,27 @@ struct SkinMatrix {
     __m128 columns[4];
 };
 
-__attribute__((target("avx,fma"))) __m128 skin_dot(const SkinMatrix& m, __m128 v, bool translate) {
+template<bool Hardware>
+__attribute__((always_inline)) inline __m128 skin_dot(const SkinMatrix& m, __m128 v, bool translate) {
     const __m128 x = _mm_shuffle_ps(v, v, 0);
     const __m128 y = _mm_shuffle_ps(v, v, 0x55);
     const __m128 z = _mm_shuffle_ps(v, v, 0xaa);
     __m128 out = _mm_mul_ps(x, m.columns[0]);
-    out = _mm_fmadd_ps(y, m.columns[1], out);
-    out = _mm_fmadd_ps(z, m.columns[2], out);
+    out = skin_madd<Hardware>(y, m.columns[1], out);
+    out = skin_madd<Hardware>(z, m.columns[2], out);
     if (translate) {
         const __m128 w = _mm_shuffle_ps(v, v, 0xff);
-        out = _mm_fmadd_ps(w, m.columns[3], out);
+        out = skin_madd<Hardware>(w, m.columns[3], out);
     }
     return out;
 }
 
 // Match the SPIR-V order: multiply the bone 1 result, then accumulate bones 0, 2 and 3 with fused operations.
-__attribute__((target("avx,fma"))) void run_cpu_skin(const float* source, const float* palette, float* dest,
-                                                    uint32_t count, uint32_t matrix_count, bool tangent,
-                                                    const SkinJoints* validated_joints) {
-    static std::vector<SkinMatrix> matrices;  // replay runs under the GPU lock
-    matrices.resize(matrix_count);
+template<bool Hardware>
+__attribute__((always_inline)) inline void skin_range(const float* source, const SkinMatrix* matrices, float* dest,
+                                                      uint32_t count, bool tangent, const SkinJoints* validated_joints) {
     const unsigned saved = _mm_getcsr();
     _mm_setcsr((saved & ~_MM_ROUND_MASK) | _MM_ROUND_NEAREST | _MM_MASK_MASK | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_ON);
-    for (uint32_t i = 0; i < matrix_count; ++i) {
-        const float* m = palette + uint64_t(i) * 16;
-        __m128 a = _mm_loadu_ps(m), b = _mm_loadu_ps(m + 4), c = _mm_loadu_ps(m + 8), d = _mm_setzero_ps();
-        _MM_TRANSPOSE4_PS(a, b, c, d);
-        matrices[i] = {{a, b, c, d}};
-    }
     for (uint32_t i = 0; i < count; ++i) {
         const float* s = source + uint64_t(i) * (tangent ? 20 : 16);
         float* d = dest + uint64_t(i) * (tangent ? 12 : 8);
@@ -703,21 +739,72 @@ __attribute__((target("avx,fma"))) void run_cpu_skin(const float* source, const 
         const __m128 t = tangent ? _mm_loadu_ps(s + 8) : _mm_setzero_ps();
         const SkinMatrix& first = matrices[joints[1]];
         const __m128 initial_weight = _mm_set1_ps(weights[1]);
-        __m128 pos = _mm_mul_ps(skin_dot(first, p, true), initial_weight);
-        __m128 normal = _mm_mul_ps(skin_dot(first, n, false), initial_weight);
-        __m128 tang = tangent ? _mm_mul_ps(skin_dot(first, t, false), initial_weight) : _mm_setzero_ps();
+        __m128 pos = _mm_mul_ps(skin_dot<Hardware>(first, p, true), initial_weight);
+        __m128 normal = _mm_mul_ps(skin_dot<Hardware>(first, n, false), initial_weight);
+        __m128 tang = tangent ? _mm_mul_ps(skin_dot<Hardware>(first, t, false), initial_weight) : _mm_setzero_ps();
         for (uint32_t b : {0u, 2u, 3u}) {
             const SkinMatrix& m = matrices[joints[b]];
             const __m128 w = _mm_set1_ps(weights[b]);
-            pos = _mm_fmadd_ps(w, skin_dot(m, p, true), pos);
-            normal = _mm_fmadd_ps(w, skin_dot(m, n, false), normal);
-            if (tangent) tang = _mm_fmadd_ps(w, skin_dot(m, t, false), tang);
+            pos = skin_madd<Hardware>(w, skin_dot<Hardware>(m, p, true), pos);
+            normal = skin_madd<Hardware>(w, skin_dot<Hardware>(m, n, false), normal);
+            if (tangent) tang = skin_madd<Hardware>(w, skin_dot<Hardware>(m, t, false), tang);
+        }
+        // Validation permits only the known all-NaN xyz sentinel here.
+        if constexpr (!Hardware) {
+            const __m128 sentinel = _mm_castsi128_ps(_mm_set1_epi32(0x7fffffff));
+            if (tangent) tang = _mm_blendv_ps(tang, sentinel, _mm_cmpunord_ps(t, t));
+            else pos = _mm_blendv_ps(pos, sentinel, _mm_cmpunord_ps(p, p));
         }
         _mm_storeu_ps(d, _mm_blend_ps(pos, _mm_set1_ps(1.0f), 8));
         _mm_storeu_ps(d + 4, _mm_blend_ps(_mm_loadu_ps(d + 4), normal, 7));
         if (tangent) _mm_storeu_ps(d + 8, _mm_blend_ps(_mm_loadu_ps(d + 8), tang, 7));
     }
     _mm_setcsr(saved);
+}
+
+template<bool Hardware>
+__attribute__((always_inline)) inline void skin_kernel(const float* source, const float* palette, float* dest,
+                                                    uint32_t count, uint32_t matrix_count, bool tangent,
+                                                    const SkinJoints* validated_joints) {
+    static std::vector<SkinMatrix> matrices;  // replay runs under the GPU lock
+    matrices.resize(matrix_count);
+    for (uint32_t i = 0; i < matrix_count; ++i) {
+        const float* m = palette + uint64_t(i) * 16;
+        __m128 a = _mm_loadu_ps(m), b = _mm_loadu_ps(m + 4), c = _mm_loadu_ps(m + 8), d = _mm_setzero_ps();
+        _MM_TRANSPOSE4_PS(a, b, c, d);
+        matrices[i] = {{a, b, c, d}};
+    }
+    if constexpr (!Hardware) {
+        // Snapshot the palette once. Each helper reads validated joint indices
+        // and writes only its own vertices. Pool::run joins before publication.
+        constexpr uint32_t chunk = 256;
+        if (count >= 2 * chunk && parallel80::Pool::get().on()) {
+            struct Job {
+                const float* src;
+                const SkinMatrix* bones;
+                float* dst;
+                const SkinJoints* joints;
+                uint32_t count;
+                bool tangent;
+            } job{source, matrices.data(), dest, validated_joints, count, tangent};
+            parallel80::Pool::get().run((count + chunk - 1) / chunk, [](void* data, uint32_t k) {
+                const auto& j = *static_cast<const Job*>(data);
+                const uint32_t first = k * chunk;
+                const uint32_t left = j.count - first;
+                skin_range<false>(j.src + first * (j.tangent ? 20 : 16), j.bones,
+                                  j.dst + first * (j.tangent ? 12 : 8), left < chunk ? left : chunk,
+                                  j.tangent, j.joints + first);
+            }, &job);
+            return;
+        }
+    }
+    skin_range<Hardware>(source, matrices.data(), dest, count, tangent, validated_joints);
+}
+
+__attribute__((target("avx,fma"))) void run_cpu_skin(const float* source, const float* palette, float* dest,
+                                                    uint32_t count, uint32_t matrix_count, bool tangent,
+                                                    const SkinJoints* validated_joints) {
+    skin_kernel<true>(source, palette, dest, count, matrix_count, tangent, validated_joints);
 }
 
 #include "nvn_skin_fused.inc"
@@ -1184,11 +1271,15 @@ bool try_cpu_skin(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
                            allow_canonical, canonical_count))
         return reject(reason, nullptr, 0, element, reason == SkinReject::JointIndex ? &joints[element] : nullptr);
     float* destination = ensure_cpu_destination(dst_bytes, dst_size, existing);
-    // The scalar reference also defines sentinel output when FMA is unavailable.
-    if(fast_cpu && !canonical_count)run_cpu_skin(reinterpret_cast<const float*>(src_view), reinterpret_cast<const float*>(palette_view), destination,
-                 count, matrix_count, tangent, joints.data());
-    else skin_reference::run(reinterpret_cast<const uint32_t*>(src_view),reinterpret_cast<const uint32_t*>(palette_view),
-                             reinterpret_cast<uint32_t*>(destination),count,tangent,joints.data());
+    const auto* vertices = reinterpret_cast<const float*>(src_view);
+    const auto* bones = reinterpret_cast<const float*>(palette_view);
+    if (!fast_cpu)
+        skin_kernel<false>(vertices, bones, destination, count, matrix_count, tangent, joints.data());
+    else if (!canonical_count)
+        run_cpu_skin(vertices, bones, destination, count, matrix_count, tangent, joints.data());
+    else
+        skin_reference::run(reinterpret_cast<const uint32_t*>(src_view), reinterpret_cast<const uint32_t*>(palette_view),
+                            reinterpret_cast<uint32_t*>(destination), count, tangent, joints.data());
     (tangent ? g_skin_nan_vertices : g_skin_nan_positions) += canonical_count;
     if(root12_changed||root9_changed)written_pose_palette_interpolated();
     mark_skin_vertex(g_regions.find(dst_bytes)->second);
