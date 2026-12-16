@@ -51,6 +51,7 @@ public class CatherineActivity extends SDLActivity {
     Button resume;
     CheckBox auto;
     boolean minusHeld, plusHeld, nativeReady;
+    boolean ignoreKeyUps;  // the menu was opened with Minus+Plus: their releases must not press a menu item
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -254,6 +255,8 @@ public class CatherineActivity extends SDLActivity {
         int code = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (menuOpen()) {
+            if (down) ignoreKeyUps = false;
+            else if (ignoreKeyUps) return true;
             switch (code) {
             case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_ESCAPE:
                 if (!down) closeMenu();
@@ -272,8 +275,11 @@ public class CatherineActivity extends SDLActivity {
                 return true;  // nothing reaches the paused game
             }
         }
-        // Back from the system (button or gesture): not a gamepad SDL reads, where Back can be the Minus button.
-        if (code == KeyEvent.KEYCODE_BACK && !SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId())) {
+        // Back from the system (button or gesture), or from a handheld's own Back button (AYN Thor: its built-in
+        // controller sends it, so SDL also counts that device as a gamepad). On an external gamepad SDL reads, Back
+        // can be the Minus button, so it stays with the game.
+        if (code == KeyEvent.KEYCODE_BACK && (!SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId())
+                || (event.getDevice() != null && !event.getDevice().isExternal()))) {
             if (!down && event.getRepeatCount() == 0) openMenu();
             return true;
         }
@@ -282,6 +288,7 @@ public class CatherineActivity extends SDLActivity {
         if (code == KeyEvent.KEYCODE_BUTTON_START) plusHeld = down;
         if (down && minusHeld && plusHeld && event.getRepeatCount() == 0) {
             minusHeld = plusHeld = false;
+            ignoreKeyUps = true;
             handler.post(this::openMenu);
         }
         return super.dispatchKeyEvent(event);
