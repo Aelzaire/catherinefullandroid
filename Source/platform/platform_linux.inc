@@ -1306,7 +1306,7 @@ extern "C" unsigned catherine_tutorial_audio_pcm(uint64_t decoder,uint64_t plane
     return tutorial_audio.pcm(decoder,CATHERINE_GPTR(planes),frames);
 }
 extern "C" uint64_t catherine_tutorial_message(uint64_t raw) {
-    const auto* source=reinterpret_cast<const uint16_t*>(raw);
+    const auto* source=static_cast<const uint16_t*>(CATHERINE_GPTR(raw));
     if (!source || source[0]!=0xd841 || source[1]!=0xda61 ||
         catherine::tutorial::topic(source[2])==catherine::tutorial::Topic::None) return raw;
     catherine::tutorial::Input input;

@@ -265,14 +265,14 @@ const ShaderInfo* shader_by_hash(const std::string& hash) {
 
 const ShaderInfo* shader_for(uint64_t code_host, uint64_t control) {
     if (!code_host || !control) return nullptr;
-    auto* ctrl = reinterpret_cast<const uint8_t*>(control);
+    auto* ctrl = static_cast<const uint8_t*>(CATHERINE_GPTR(control));
     ShaderControl c = read_control(ctrl);
     if (!c.valid || c.code_size == 0 || c.code_size > 16u << 20) {
         log("nvn: shader control %llx: bad section (magic %08x, code size %#x)", (unsigned long long)control,
             rd32(ctrl), c.code_size);
         return nullptr;
     }
-    auto* code = reinterpret_cast<const uint8_t*>(code_host);
+    auto* code = static_cast<const uint8_t*>(CATHERINE_GPTR(code_host));
     std::string hash = shader_hash(code, c.code_size);
 
     Cache& k = cache();
