@@ -338,7 +338,11 @@ int main(int argc, char **argv) {
     unsetenv("CATHERINE_ASSET_SETUP_RESTART");
     // Region identification and missing-shader preparation happen before the
     // global reader opens the archive, including for explicitly supplied packs.
+#if !defined(__ANDROID__)  // Android opens the chosen game files directly (asset_pak.cpp open_dump)
     if(!restarted)return run_asset_setup(executable, argv, install_root);
+#else
+    (void)restarted;
+#endif
     int packed = pack ? asset_pak_initialize_from_native_path(pack) : asset_pak_initialize();
     int has_shaders = packed == 1 && asset_pak_contains("spirv/results.tsv");
     int supplied = pack != NULL;
