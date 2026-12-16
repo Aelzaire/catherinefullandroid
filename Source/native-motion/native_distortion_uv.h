@@ -96,7 +96,7 @@ static void catherine_native_distortion_observe(uint64_t owner,uint32_t app_step
     row.logical[2]=LD32(0x70009f5c38ull);row.app_step_bits=app_step_bits;
     row.progress=catherine_timing_progress();row.native_applied=native_applied;
     row.authored_tick=catherine_timing_tick();
-    memcpy(row.payload,(const void*)(uintptr_t)payload,sizeof row.payload);
+    memcpy(row.payload,(const void*)CATHERINE_GPTR(payload),sizeof row.payload);
     __atomic_fetch_add(&qa_native_distortion_epoch,1,__ATOMIC_RELEASE);
     qa_native_distortion_samples[next%4096]=row;
     __atomic_store_n(&qa_native_distortion_sequence,next,__ATOMIC_RELEASE);

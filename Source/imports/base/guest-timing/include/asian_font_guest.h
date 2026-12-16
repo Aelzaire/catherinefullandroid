@@ -72,7 +72,7 @@ static const void* catherine_classic_font_source(uint64_t original,unsigned fall
     // font collections (ttcf) and restart when switching to or from Russian.
     if(asset_pak_russian_available() && !catherine_russian_language_restart()){
         if(original&&!originals[fallback?1:0]){
-            const unsigned char* bytes=(const unsigned char*)(uintptr_t)original;
+            const unsigned char* bytes=(const unsigned char*)CATHERINE_GPTR(original);
             unsigned tables=((unsigned)bytes[4]<<8)|bytes[5],length=12+16*tables;
             if(tables<=512){for(unsigned i=0;i<tables;++i){const unsigned char* row=bytes+12+16*i;uint64_t at=0,n=0;for(unsigned j=0;j<4;++j){at=(at<<8)|row[8+j];n=(n<<8)|row[12+j];}if(at+n>16u*1024*1024){length=0;break;}if(at+n>length)length=(unsigned)(at+n);}
                 if(length){void* copy=malloc(length);if(copy){memcpy(copy,bytes,length);originals[fallback?1:0]=copy;}}
@@ -82,9 +82,9 @@ static const void* catherine_classic_font_source(uint64_t original,unsigned fall
         if(originals[fallback?1:0])return originals[fallback?1:0];
     }
     const void* classic=fallback?0:catherine_classic_font_data();if(classic)return classic;
-    if(original)return (const void*)(uintptr_t)original;
+    if(original)return (const void*)CATHERINE_GPTR(original);
     for(unsigned i=0;i<16;++i){const uint64_t owner=catherine_classic_font_owners[i].owner;
-        if(owner){const uint64_t data=LD64(owner+(fallback?0x2c8:0x1e0));if(data)return (const void*)(uintptr_t)data;}
+        if(owner){const uint64_t data=LD64(owner+(fallback?0x2c8:0x1e0));if(data)return (const void*)CATHERINE_GPTR(data);}
     }
     return 0;
 }

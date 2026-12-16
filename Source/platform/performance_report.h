@@ -18,7 +18,9 @@
 #include <intrin.h>
 #else
 #include <sys/utsname.h>
+#if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
+#endif
 #endif
 
 extern "C" int catherine_fullscreen_movie_active(void);

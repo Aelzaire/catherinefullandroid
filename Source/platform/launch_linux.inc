@@ -1,6 +1,8 @@
 #include <dirent.h>
 #include "asset_pak.h"
+#if !defined(__ANDROID__)
 #include "asset_setup_window_linux.h"
+#endif
 #include "renderer_defaults.h"
 #include "dev-start/generated/include/dev_loader_native.h"
 #include <SDL2/SDL.h>
@@ -47,6 +49,7 @@ static int asset_tool_error(const char *text) {
     return 127;
 }
 
+#if !defined(__ANDROID__)
 static int run_asset_tool(const char *root, char **args, char **progress_arg) {
     size_t size = (uintptr_t)catherine_asset_setup_end - (uintptr_t)catherine_asset_setup_start;
     char work[4096], temporary[4096], installer[4096];
@@ -127,6 +130,8 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
     return WEXITSTATUS(status);
 }
 
+#endif
+
 static int run_asset_setup(const char *root, char **argv, char *install_root) {
 #if defined(__ANDROID__)
     // The .NET asset installer cannot run on Android. Build assets.pak with the PC release and copy it here.
@@ -136,7 +141,7 @@ static int run_asset_setup(const char *root, char **argv, char *install_root) {
              "assets.pak with Vulkan shaders was not found.\n\nRun the PC version's setup once with your Switch dump, "
              "then copy assets.pak into:\n%s", root);
     return asset_setup_error(message);
-#endif
+#else
     const char *hidden = getenv("NX_HEADLESS");
     int headless = prepare_only || game_source || (hidden && !strcmp(hidden, "1"));
     char *args[28] = {NULL, "--root", (char *)root};
@@ -171,6 +176,7 @@ static int run_asset_setup(const char *root, char **argv, char *install_root) {
     if (!setenv("CATHERINE_ASSET_SETUP_RESTART", "1", 1))
         execv("/proc/self/exe", argv);
     return asset_setup_error("Assets were installed. Start Catherine again to play.");
+#endif
 }
 
 static char* find_auto_asset_pack(const char* root) {
@@ -267,10 +273,12 @@ int main(int argc, char **argv) {
         strcpy(executable, data);
         free(data);
     }
+#if !defined(__ANDROID__)
     if (argc == 5 && !strcmp(argv[1], "--translate-shader")) {
         char *args[] = {NULL, "--translate", argv[2], argv[3], argv[4], NULL};
         return run_asset_tool(executable, args, NULL);
     }
+#endif
 
     uint32_t target = 0;
     int menu = 0;

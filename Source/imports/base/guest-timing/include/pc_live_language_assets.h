@@ -113,7 +113,7 @@ inline const uint32_t* embedded_banks(uint64_t bank) {
 }
 inline uint64_t embedded_message(uint64_t raw,uint64_t bank,const uint32_t* group) {
     const unsigned requested=unsigned(catherine_text_language_index()),selected=requested==8?0:requested;if(selected>=6)return raw;
-    const auto* source=reinterpret_cast<const uint8_t*>(uintptr_t(bank));
+    const auto* source=static_cast<const uint8_t*>(CATHERINE_GPTR(bank));
     const uint64_t target=asset_pak_russian_available()&&requested==8?catherine::russian_language::russian_address(group[selected]):(catherine::russian_language::available()&&requested==0&&catherine::russian_language::original_address().load()?catherine::russian_language::original_address().load():0x7000000000ull)+group[selected];const auto* output=reinterpret_cast<const uint8_t*>(uintptr_t(target));
     if(bank==target)return raw;
     const unsigned count=word32(source+4);if(count!=word32(output+4) || count>8192)return raw;
@@ -127,9 +127,9 @@ inline uint64_t embedded_message(uint64_t raw,uint64_t bank,const uint32_t* grou
     return raw;
 }
 inline uint64_t translated(uint64_t raw,uint64_t bank) {
-    if(!raw || word16(reinterpret_cast<const void*>(uintptr_t(raw)))!=0xd841)return raw;
+    if(!raw || word16(static_cast<const void*>(CATHERINE_GPTR(raw)))!=0xd841)return raw;
     if(const auto* group=embedded_banks(bank))return embedded_message(raw,bank,group);
-    const auto* source=reinterpret_cast<const uint8_t*>(uintptr_t(raw));
+    const auto* source=static_cast<const uint8_t*>(CATHERINE_GPTR(raw));
     unsigned words=0;bool complete=false;
     while(words<8192) {
         const auto code=word16(source+2*words++);
@@ -145,7 +145,7 @@ inline uint64_t translated(uint64_t raw,uint64_t bank) {
     // Repeated words can have context-dependent translations. Resolve those
     // against their complete immutable native BMD bank, rather than guessing.
     if(row==UINT32_MAX && bank && raw>=bank && raw-bank<(64u<<20)) {
-        const auto* base=reinterpret_cast<const uint8_t*>(uintptr_t(bank));
+        const auto* base=static_cast<const uint8_t*>(CATHERINE_GPTR(bank));
         const unsigned size=word32(base+8),table=word32(base),count=word32(base+4);
         if(table==16 && count && count<=8192 && size<=(64u<<20) && size>=16+4*count && raw-bank<size) {
             const uint64_t b=hash(base,size);
@@ -214,7 +214,7 @@ extern "C" uint64_t catherine_language_bank(uint64_t address) {
         if(catherine::russian_language::available()&&catherine_text_language_index()==0&&catherine::russian_language::original_address().load()){for(unsigned i=0;i<6;++i)if(address==0x7000000000ull+group[i])return catherine::russian_language::original_address().load()+group[i]-24;}
         return address-24;
     }
-    const auto* bank=reinterpret_cast<const uint8_t*>(uintptr_t(address));
+    const auto* bank=static_cast<const uint8_t*>(CATHERINE_GPTR(address));
     const auto size=word32(bank+8),table=word32(bank),count=word32(bank+4);
     if(table!=16 || !count || count>8192 || size>(64u<<20) || size<16+4*count)return 0;
     const auto h=hash(bank,size);
@@ -241,7 +241,7 @@ extern "C" uint64_t catherine_language_raw_text(uint64_t raw) {
     using namespace catherine::live_language;
     if(!raw)return 0;
     if(catherine::russian_language::available()&&catherine_text_language_index()!=8&&raw>=0x700091f308ull&&raw<0x700091f308ull+8*0x780){const auto original=catherine::russian_language::original_address().load();if(original)return original+raw-0x7000000000ull;}
-    const auto* source=reinterpret_cast<const uint8_t*>(uintptr_t(raw));unsigned words=0;
+    const auto* source=static_cast<const uint8_t*>(CATHERINE_GPTR(raw));unsigned words=0;
     // Preserve original raw UI literals, including ON/OFF and NORMAL/REVERSE.
     if(catherine_text_language_index()==5)return 0;
     while(words<4096 && word16(source+2*words))++words;

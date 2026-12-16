@@ -36,7 +36,7 @@ static inline void pc_config_live_voice_begin(Cpu *c,uint64_t menu,unsigned japa
         const uint64_t bank=0x7003198dc0ull+slot*0x228ull;
         if(LD32(bank)!=3)continue;
         unsigned char request[0x220];
-        memcpy(request,(const void*)(uintptr_t)(bank+8),sizeof request);
+        memcpy(request,(const void*)CATHERINE_GPTR((bank+8)),sizeof request);
         char *acb=(char*)request+8,*awb=(char*)request+0x108;
         const char *relative=!strncmp(acb,"sound_JP/",9)?acb+9:
                              !strncmp(acb,"sound/",6)?acb+6:0;
@@ -1711,9 +1711,9 @@ static inline void pc_draw_text_encoded(Cpu *c, unsigned slot, const char *label
         // Regional technical values follow the original English-choice style.
         const int native=!strcmp(label,"On")?9:!strcmp(label,"Off")?10:!strcmp(label,"Normal")?11:-1;
         if(native>=0) {
-            const uint16_t* original=(const uint16_t*)(uintptr_t)(0x700091f308ull+
+            const uint16_t* original=(const uint16_t*)CATHERINE_GPTR(0x700091f308ull+
                 0x780ull*catherine_config_native_caption_language()+0x80ull*(unsigned)native);
-            if(catherine_russian_assets()){uint64_t translated=catherine_language_raw_text((uint64_t)(uintptr_t)original);if(translated)original=(const uint16_t*)(uintptr_t)translated;}
+            if(catherine_russian_assets()){uint64_t translated=catherine_language_raw_text((uint64_t)(uintptr_t)original);if(translated)original=(const uint16_t*)CATHERINE_GPTR(translated);}
             for(unsigned i=0;i<63&&original[i];++i)text[i]=original[i];
         } else if(catherine_regional_text_language()) {
             for(unsigned i=0;label[i]&&i<63;++i)text[i]=(unsigned char)label[i];
@@ -1822,7 +1822,7 @@ static inline uint64_t pc_bindings_footer_label(Cpu *c, unsigned slot, const cha
     // Reuse the original Confirm/Return captions, exactly as other Config pages.
     // The physical shortcut names below remain independent of binding edits.
     const unsigned caption = !strcmp(label,"Confirm") ? 0 : 1;
-    const uint16_t* original=(const uint16_t*)(uintptr_t)(0x700091f308ull+
+    const uint16_t* original=(const uint16_t*)CATHERINE_GPTR(0x700091f308ull+
         0x780ull*catherine_config_native_caption_language()+0x80ull*caption);
     for(unsigned i=0;i<63&&original[i];++i)translated[i]=original[i];
     (void)button; // Shortcut names are drawn as keycaps, not bracketed text.

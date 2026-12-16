@@ -12,6 +12,9 @@ from Source.tools import build_linux as bl
 P=Path(os.environ.get('CATHERINE_ANDROID_WORK',R/'Build/android')); T=Path(os.environ.get('ANDROID_TOOLCHAINS',Path.home()/'toolchains')); NDK=T/'android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin'
 FF=P/'ffmpeg/install'; SDL=P/'sdl2-install'
 M=json.loads((R/'Source/build-manifest.json').read_text())
+# The CPU-dispatch units hold x86 AVX2 kernels; Android builds the 'compatible' profile (SSE paths via sse2neon).
+EXCLUDED={Path(u['object'].replace('\\','/')).stem for u in M['units'] if u.get('cpu_dispatch_role')}
+M['units']=[u for u in M['units'] if not u.get('cpu_dispatch_role')]
 P.mkdir(parents=True,exist_ok=True); obj=P/'obj-android'; (obj/'vfs').mkdir(parents=True,exist_ok=True); logs=P/'build-logs'; logs.mkdir(exist_ok=True)
 inc=obj/'include'/bl.WINDOWS_ROOT; inc.mkdir(parents=True,exist_ok=True)
 if not (inc/'Source').is_symlink(): (inc/'Source').symlink_to(R/'Source')
@@ -19,13 +22,13 @@ nl=obj/'include'/bl.NATIVE_VIRTUAL_ROOT.rstrip('/'); nl.parent.mkdir(parents=Tru
 if not nl.is_symlink(): nl.symlink_to(R/'Source/native-renderer')
 ov=bl.make_overlays(R,M,obj/'vfs')
 cc=(str(NDK/'clang'),str(NDK/'clang++'))
-extra=['--target=aarch64-linux-android29','-march=armv8.2-a+crc+crypto','-DCATHERINE_ANDROID','-fPIC',
+extra=['--target=aarch64-linux-android29','-march=armv8.2-a+crc+crypto','-DCATHERINE_ANDROID','-DCATHERINE_COMPAT_CPU=1','-fPIC',
        f'-I{HERE}/shim',f'-I{T}/sse2neon',f'-I{SDL}/include',f'-I{FF}/include']
 jobs=int(os.environ.get('JOBS','4'))
 def one(u):
     env=dict(os.environ,PKG_CONFIG_LIBDIR=str(FF/'lib/pkgconfig'))
     c,o=bl.native_command(u,R,obj,ov,cc,str(T/'Vulkan-Headers/include'),env)
-    c=[x for x in c if x not in('-march=x86-64-v3','-flto=thin')]
+    c=[x for x in c if x not in('-march=x86-64-v3','-march=x86-64-v2','-flto=thin','-mavx','-mavx2','-mno-avx2','-mno-fma','-mfma')]
     c=[x for x in c if not x.startswith('-I/usr')]
     c[1:1]=extra
     cmd=shlex.join(c)
@@ -54,13 +57,14 @@ if fails: sys.exit(f'{len(fails)} units failed; see {P}/build-failures.json')
 objs=[]
 for line in (R/'Build/Catherine.rsp').read_text().splitlines():
     a=line.strip().strip('"')
-    if a.endswith('.obj'): objs.append(str(obj/(Path(a).stem+'.o')))
+    if a.endswith('.obj') and Path(a.replace('\\','/')).stem not in EXCLUDED: objs.append(str(obj/(Path(a).stem+'.o')))
 stub=obj/'android_stubs.o'
 subprocess.run([cc[0],*extra[:2],'-fPIC','-c',str(HERE/'native/android_stubs.c'),'-o',str(stub)],check=True)
 crash=obj/'android_crashlog.o'; subprocess.run([cc[0],*extra[:2],'-fPIC','-O1','-c',str(HERE/'native/android_crashlog.c'),'-o',str(crash)],check=True)
+emb=obj/'android_embedded.o'; subprocess.run([cc[0],*extra[:2],'-c',str(HERE/'native/android_embedded.S'),'-o',str(emb)],cwd=R,check=True)
 prof=obj/'android_profiler.o'; subprocess.run([cc[0],*extra[:2],'-fPIC','-O2','-c',str(HERE/'native/android_profiler.c'),'-o',str(prof)],check=True)
 out=P/'out'; out.mkdir(exist_ok=True)
-link=[cc[1],*extra[:2],'-shared','-fPIC','-o',str(out/'libmain.so'),*objs,str(stub),str(crash),str(prof),
+link=[cc[1],*extra[:2],'-shared','-fPIC','-o',str(out/'libmain.so'),*objs,str(stub),str(crash),str(prof),str(emb),
       str(T/'libucontext/libucontext.a'),f'-L{SDL}/lib',f'-L{FF}/lib','-lSDL2','-lavcodec','-lavutil','-lswscale',
       '-llog','-landroid','-ldl','-lm','-static-libstdc++','-Wl,--no-undefined','-Wl,-z,max-page-size=16384']
 p=subprocess.run(link,capture_output=True,text=True,errors='replace')

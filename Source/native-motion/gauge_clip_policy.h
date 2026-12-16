@@ -12,7 +12,7 @@ void catherine_native_gauge_clip(const Cpu*c){
  uint64_t job,models[2],nodes[2];if(!ng_scope(ng.begin.owner,&job,models,nodes)||job!=ng.begin.job)return;
  unsigned bound=0;for(unsigned r=0;r<2;r++)bound|=models[r]==model&&nodes[r]==t->sdk;if(!bound)return;
  _Alignas(16)unsigned char frame[128],quaternion[16],source[16],native[16];
- memcpy(frame,(const void*)(uintptr_t)c->sp,sizeof frame);
+ memcpy(frame,(const void*)CATHERINE_GPTR(c->sp),sizeof frame);
  for(unsigned k=0;k<4;k++){uint32_t q=LD32(model+0x5f0+4*k),b=LD32(model+0x5d0+4*k);memcpy(quaternion+4*k,&q,4);memcpy(source+4*k,&b,4);}
  if(memcmp(source,t->original,12))return;
  memcpy(native,source,16);memcpy(native,t->native,12);

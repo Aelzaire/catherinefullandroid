@@ -54,7 +54,7 @@ static void catherine_live_font_register(uint64_t object,const uint64_t* argumen
      * a fresh object instead of writing into that original handle. */
     if(builder==2){
         entry->arguments[6]=0;
-        const uint16_t* raw=(const uint16_t*)(uintptr_t)arguments[3];
+        const uint16_t* raw=(const uint16_t*)CATHERINE_GPTR(arguments[3]);
         if(!raw){memset(entry,0,sizeof *entry);entry->original=1;return;}
         unsigned length=0;while(length<4096&&raw[length]&&raw[length]<0xd800)++length;
         if(length==4096||raw[length]){memset(entry,0,sizeof *entry);entry->original=1;return;}

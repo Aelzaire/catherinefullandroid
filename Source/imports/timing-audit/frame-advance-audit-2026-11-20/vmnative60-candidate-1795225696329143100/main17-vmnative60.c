@@ -13578,7 +13578,7 @@ static unsigned pc_bank_gain(uint64_t player) {
     const unsigned slot=LD32(player+0x14);
     if(slot>=16)return 100;
     const uint64_t bank=LD64(0x7000ccb9e8ull)+slot*0x238ull;
-    const char *path=(const char*)(uintptr_t)(bank+12);
+    const char *path=(const char*)CATHERINE_GPTR((bank+12));
     const char *name=strrchr(path,'/');
     name=name?name+1:path;
     if(!strcmp(name,"bgm.acb"))return levels&255;
@@ -17036,7 +17036,7 @@ void f_700027d890(Cpu *c) {
     { uint64_t ea = sp_ + 32; ST64(ea, c->x[9]); ST64(ea + 8, x8); }
     x30 = 0x700027d8ccull; c->x[8] = x8; c->x[30] = x30; c->sp = sp_; f_7000040c60(c); x0 = c->x[0]; x1 = c->x[1]; x8 = c->x[8]; x30 = c->x[30];
     x1 = (uint64_t)(sp_ + 0x20ull);
-    x1 = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)x1);
+    x1 = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)CATHERINE_GPTR(x1));
     c->x[2] = (uint64_t)(0ull | 0ull);
     c->x[3] = (uint32_t)(0u | 0u);
     x30 = 0x700027d8dcull; c->x[1] = x1; c->x[30] = x30; f_700038d7d0(c); x0 = c->x[0]; x1 = c->x[1]; x8 = c->x[8]; x30 = c->x[30];
@@ -17275,7 +17275,7 @@ L_700027dbdc:;
     c->x[2] = (uint64_t)(0ull | 0ull);
     c->x[3] = (uint32_t)(0u | 0u);
     // CRI bank/stream loads bypass the general resource-name APIs.
-    c->x[1] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[1]);
+    c->x[1] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)CATHERINE_GPTR(c->x[1]));
     x30 = 0x700027dbf0ull; c->x[30] = x30; f_700035ff80(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     { uint64_t ea = x22 + 0x18ull; ST64(ea, x0); }
     goto L_700027dc38;
@@ -17291,7 +17291,7 @@ L_700027dc14:;
     c->x[4] = (uint64_t)(0ull | 0ull);
     c->x[5] = (uint32_t)(0u | 0u);
     // CRI bank/stream loads bypass the general resource-name APIs.
-    c->x[3] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[3]);
+    c->x[3] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)CATHERINE_GPTR(c->x[3]));
     x30 = 0x700027dc20ull; c->x[0] = x0; c->x[8] = x8; c->x[22] = x22; c->x[30] = x30; f_700038e1b0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     goto L_700027dc34;
 L_700027dc24:;
@@ -17300,8 +17300,8 @@ L_700027dc28:;
     c->x[4] = (uint64_t)(0ull | 0ull);
     c->x[5] = (uint32_t)(0u | 0u);
     // CRI bank/stream loads bypass the general resource-name APIs.
-    c->x[1] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[1]);
-    c->x[3] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[3]);
+    c->x[1] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)CATHERINE_GPTR(c->x[1]));
+    c->x[3] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)CATHERINE_GPTR(c->x[3]));
     x30 = 0x700027dc34ull; c->x[0] = x0; c->x[30] = x30; f_700038e0b0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
 L_700027dc34:;
     { uint64_t ea = x22 + 0x10ull; ST64(ea, x0); }

@@ -12282,7 +12282,7 @@ L_700029a158:;
     // Archive readiness queries use this generated name as well as file opens.
     // Keep both on the same verified Japanese name after regional aliasing.
     if(catherine_regional_text_language()) {
-        char* path=(char*)(uintptr_t)LD64(x20);
+        char* path=(char*)CATHERINE_GPTR(LD64(x20));
         const size_t size=catherine_text_language_index()==5?catherine_japanese_generated_path(path):catherine_asian_generated_path(path);
         ST64(x20+8,(uint64_t)(uintptr_t)(path+size));
     }

@@ -3081,7 +3081,7 @@ L_7000197178:;
     }
 
     if(scripted_filter && scripted_frame.render_valid){
-        memcpy(boss_sampled_eye,(const void*)(uintptr_t)(x19+0x350ull),sizeof boss_sampled_eye);
+        memcpy(boss_sampled_eye,(const void*)CATHERINE_GPTR((x19+0x350ull)),sizeof boss_sampled_eye);
         memcpy(boss_sampled_eye+4,scripted_frame.render,16);memcpy(boss_sampled_target,scripted_frame.render+4,12);boss_presentation_ready=1;
     }
     x0 = (uint64_t)(c->x[20] + 0x90ull);

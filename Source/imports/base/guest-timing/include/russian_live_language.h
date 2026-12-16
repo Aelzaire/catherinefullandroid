@@ -40,8 +40,8 @@ inline uint64_t phone_raw_text(uint64_t raw,unsigned language){
     };
     const auto source=uint64_t(uintptr_t(main.data));
     auto equal=[](uint64_t a,uint64_t b){
-        const auto* left=reinterpret_cast<const uint16_t*>(uintptr_t(a));
-        const auto* right=reinterpret_cast<const uint16_t*>(uintptr_t(b));
+        const auto* left=static_cast<const uint16_t*>(CATHERINE_GPTR(a));
+        const auto* right=static_cast<const uint16_t*>(CATHERINE_GPTR(b));
         for(unsigned i=0;i<128;++i){if(left[i]!=right[i])return false;if(!left[i])return true;}
         return false;
     };
@@ -63,7 +63,7 @@ inline void update(unsigned language){
     uintptr_t source=original_address().load();
     if(language!=8 || asset_pak_russian_available()){source=uintptr_t(original().data);if(!source)return;original_address().store(source);}
     for(const auto& row:catherine_russian_pointers){
-        auto* slot=reinterpret_cast<uint64_t*>(uintptr_t(0x7000000000ull+row.slot));
+        auto* slot=static_cast<uint64_t*>(CATHERINE_GPTR(0x7000000000ull+row.slot));
         const uint64_t current=*slot,english=source+row.original,russian=russian_address(row.russian);
         if(!russian)continue;
         if(current==0x7000000000ull+row.original||current==russian||(source&&current==english))

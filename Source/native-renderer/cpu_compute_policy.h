@@ -2,7 +2,7 @@
 #include <cstdint>
 #ifdef _WIN32
 #include <intrin.h>
-#else
+#elif defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
 #endif
 
@@ -13,6 +13,9 @@ inline constexpr bool catherine_cpu_compute_capable(uint32_t ecx, uint64_t xcr0)
 }
 
 inline bool catherine_cpu_compute_host_supported() {
+#if !defined(_WIN32) && !defined(__x86_64__) && !defined(__i386__)
+    return false;  // AVX/FMA kernels: x86 only
+#else
     uint32_t ecx;
 #ifdef _WIN32
     int cpu[4];
@@ -30,4 +33,5 @@ inline bool catherine_cpu_compute_host_supported() {
     unsigned lo, hi;
     __asm__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
     return catherine_cpu_compute_capable(ecx, (uint64_t(hi) << 32) | lo);
+#endif
 }

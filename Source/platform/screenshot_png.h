@@ -10,7 +10,9 @@
 #include <wincodec.h>
 #pragma comment(lib,"windowscodecs.lib")
 #else
+#if !defined(__ANDROID__)
 #include <cairo/cairo.h>
+#endif
 #include <SDL2/SDL.h>
 #endif
 
@@ -42,6 +44,8 @@ inline bool write_png(const std::filesystem::path& path,unsigned width,unsigned 
     if(properties)properties->Release();if(frame)frame->Release();if(encoder)encoder->Release();
     if(stream)stream->Release();if(factory)factory->Release();if(SUCCEEDED(initialized))CoUninitialize();
     return SUCCEEDED(hr);
+#elif defined(__ANDROID__)
+    (void)path;(void)width;(void)height;(void)rgba;return false;  // no cairo on Android
 #else
     std::vector<uint8_t> argb(rgba.size());
     for(size_t i=0;i<rgba.size();i+=4){argb[i]=rgba[i+2];argb[i+1]=rgba[i+1];argb[i+2]=rgba[i];argb[i+3]=255;}

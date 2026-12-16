@@ -11,6 +11,9 @@
 #define VK_USE_PLATFORM_ANDROID_KHR
 #endif
 #include <vulkan/vulkan.h>
+#if defined(__ANDROID__)
+#include <vulkan/vulkan_android.h>  // a unit may have included vulkan.h before the platform define
+#endif
 
 #include <cstring>
 #include <string>

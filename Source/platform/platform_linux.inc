@@ -611,8 +611,6 @@ extern "C" int catherine_linux_run(int (*guest)()) {
 #else
     const bool fullscreen=fullscreen_override?fullscreen_override[0]=='1':config.fullscreen;
 #endif
-    const int display=launch_display();
-    const int height=config.window_height>0?config.window_height:auto_window_height(display);
     // SDL lists the primary display first. Startup should not follow the mouse.
     constexpr int display=0;
     const auto client=window_client_size(display,config.window_height);
@@ -1186,7 +1184,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nati
     android_menu.store(open!=JNI_FALSE);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeFreezeSaves(JNIEnv*,jclass) {
-    catherine_linux_freeze_saves();
+    catherine_freeze_saves();
 }
 // On-screen controls (TouchControls.java): shown or not, and the buttons (NpadButton bits) and sticks they hold.
 extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeTouchShown(JNIEnv*,jclass,jboolean shown) {
@@ -1216,7 +1214,7 @@ struct Rumble {
     bool dirty=false;
     std::once_flag started;
 };
-Rumble rumble;
+Rumble host_rumble;
 uint16_t rumble_strength(float amplitude) {
     return uint16_t(std::clamp(amplitude,0.f,1.f)*65535.f+0.5f);
 }
@@ -1244,14 +1242,14 @@ void rumble_worker() {
 #if defined(__ANDROID__)
     int device=-1;
 #endif
-    std::unique_lock guard(rumble.lock);
+    std::unique_lock guard(host_rumble.lock);
     for (;;) {
-        rumble.wake.wait(guard,[]{return rumble.dirty;});
-        rumble.dirty=false;
+        host_rumble.wake.wait(guard,[]{return host_rumble.dirty;});
+        host_rumble.dirty=false;
         float low[2],high[2];
         for (unsigned p=0;p<2;++p) {
-            low[p]=std::max(rumble.low[p][0],rumble.low[p][1]);
-            high[p]=std::max(rumble.high[p][0],rumble.high[p][1]);
+            low[p]=std::max(host_rumble.low[p][0],host_rumble.low[p][1]);
+            high[p]=std::max(host_rumble.high[p][0],host_rumble.high[p][1]);
         }
         guard.unlock();
         for (unsigned p=0;p<2;++p) {
@@ -1276,13 +1274,13 @@ void rumble_worker() {
 
 extern "C" void catherine_host_vibration(unsigned player,unsigned side,float low,float high) {
     if (player>1 || !std::isfinite(low) || !std::isfinite(high)) return;
-    std::call_once(rumble.started,[]{std::thread(rumble_worker).detach();});
-    std::lock_guard guard(rumble.lock);
-    if (rumble.low[player][side&1]==low && rumble.high[player][side&1]==high) return;
-    rumble.low[player][side&1]=low;
-    rumble.high[player][side&1]=high;
-    rumble.dirty=true;
-    rumble.wake.notify_one();
+    std::call_once(host_rumble.started,[]{std::thread(rumble_worker).detach();});
+    std::lock_guard guard(host_rumble.lock);
+    if (host_rumble.low[player][side&1]==low && host_rumble.high[player][side&1]==high) return;
+    host_rumble.low[player][side&1]=low;
+    host_rumble.high[player][side&1]=high;
+    host_rumble.dirty=true;
+    host_rumble.wake.notify_one();
 }
 extern "C" void catherine_pc_exit_game() {
     SDL_Event event{};

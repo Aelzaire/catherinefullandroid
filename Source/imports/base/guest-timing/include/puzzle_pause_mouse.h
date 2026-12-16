@@ -43,7 +43,7 @@ static void catherine_pause_language_tick(Cpu* c,uint64_t menu) {
         if(!bytes || !size)return;
         if(!native_data[language]) {
             Cpu allocate=*c;allocate.sp=(c->sp-0x80)&~15ull;allocate.x[0]=size;f_700009ce70(&allocate);
-            if(!allocate.x[0])return;native_data[language]=allocate.x[0];memcpy((void*)(uintptr_t)allocate.x[0],bytes,size);
+            if(!allocate.x[0])return;native_data[language]=allocate.x[0];memcpy((void*)CATHERINE_GPTR(allocate.x[0]),bytes,size);
         }
         load=*c;load.sp=(c->sp-0x80)&~15ull;load.x[0]=0x9a0;f_700009ce70(&load);
         const uint64_t model=load.x[0];if(!model)return;

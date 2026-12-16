@@ -258,7 +258,7 @@ void catherine_native_gauge_prepare(const Cpu*c,uint64_t o,unsigned role){
  _Alignas(16)unsigned char local[0x400]={0},pose[16]={0};CATHERINE_GAUGE_PRIVATE_BEGIN((uintptr_t)local,sizeof local);CATHERINE_GAUGE_PRIVATE_BEGIN((uintptr_t)pose,sizeof pose);
  const uint64_t source_frame=c->x[29];unsigned host=_mm_getcsr();
  for(unsigned pass=0;pass<2;pass++){
-  memcpy(local+0x200-144,(const void*)(uintptr_t)(source_frame-144),144);Cpu copy=*c;copy.x[29]=(uintptr_t)local+0x200;rt_fpcr_sync(&copy);
+  memcpy(local+0x200-144,(const void*)CATHERINE_GPTR((source_frame-144)),144);Cpu copy=*c;copy.x[29]=(uintptr_t)local+0x200;rt_fpcr_sync(&copy);
   memcpy(pose,pass?(role?native.role1:native.role0):(role?original.role1:original.role0),12);ST32((uintptr_t)pose+12,LD32(o+(role?0xc0:0x80)+12));
   gauge_matrix_argument(&copy,(uintptr_t)pose);memcpy(pass?ng.sinks[role].native:ng.sinks[role].original,local+0x200-112+16,12);
  }

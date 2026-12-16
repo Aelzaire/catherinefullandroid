@@ -21,7 +21,7 @@ inline uint64_t embedded_message(uint64_t raw,uint64_t native_bank,const uint32_
  const auto& data=embedded();if(data.empty()||!group)return raw;
  const unsigned category=group[0]==0xad4744?0:1,offset=catherine_asian_embedded_offsets[category][selected()];
  if(offset>data.size()||data.size()-offset<16)return raw;
- const auto* source=reinterpret_cast<const uint8_t*>(uintptr_t(native_bank));const auto* output=data.data()+offset;
+ const auto* source=static_cast<const uint8_t*>(CATHERINE_GPTR(native_bank));const auto* output=data.data()+offset;
  const unsigned count=word32(source+4),size=word32(output+8);
  if(count!=word32(output+4)||count>8192||size>data.size()-offset)return raw;
  for(unsigned i=0;i<count;++i){
@@ -34,7 +34,7 @@ inline uint64_t embedded_message(uint64_t raw,uint64_t native_bank,const uint32_
 }
 inline uint64_t bank(uint64_t address){
  if(catherine::live_language::embedded_banks(address))return address-24;
- if(!address)return 0;const auto* bytes=reinterpret_cast<const uint8_t*>(uintptr_t(address));
+ if(!address)return 0;const auto* bytes=static_cast<const uint8_t*>(CATHERINE_GPTR(address));
  const auto size=word32(bytes+8),table=word32(bytes),count=word32(bytes+4);
  if(table!=16||!count||count>8192||size>(64u<<20)||size<16+4*count)return 0;
  const auto h=hash(bytes,size);auto first=std::begin(catherine_asian_banks),last=std::end(catherine_asian_banks);
@@ -46,8 +46,8 @@ inline uint64_t bank(uint64_t address){
 }
 inline uint64_t message(uint64_t raw,uint64_t native_bank){
  if(const auto* group=catherine::live_language::embedded_banks(native_bank))return embedded_message(raw,native_bank,group);
- if(!raw||word16(reinterpret_cast<const void*>(uintptr_t(raw)))!=0xd841)return raw;
- const auto* source=reinterpret_cast<const uint8_t*>(uintptr_t(raw));unsigned words=0;bool complete=false;
+ if(!raw||word16(static_cast<const void*>(CATHERINE_GPTR(raw)))!=0xd841)return raw;
+ const auto* source=static_cast<const uint8_t*>(CATHERINE_GPTR(raw));unsigned words=0;bool complete=false;
  while(words<8192){const auto code=word16(source+2*words++);if(code==0xd821){complete=true;break;}if(code>=0xd800&&code<=0xdfff)words+=(code>>8)&7;}
  if(!complete||words>8192)return raw;
  const auto h=hash(source,size_t(words)*2);unsigned row=UINT32_MAX,language=0;
@@ -55,7 +55,7 @@ inline uint64_t message(uint64_t raw,uint64_t native_bank){
  auto found=std::lower_bound(first,last,h,[](const auto& entry,uint64_t value){return entry.hash<value;});
  for(;found!=last&&found->hash==h;++found)if(found->words==words){row=found->row;language=found->language;break;}
  if(row==UINT32_MAX&&native_bank&&raw>=native_bank&&raw-native_bank<(64u<<20)){
-  const auto* bytes=reinterpret_cast<const uint8_t*>(uintptr_t(native_bank));const auto size=word32(bytes+8),table=word32(bytes),count=word32(bytes+4);
+  const auto* bytes=static_cast<const uint8_t*>(CATHERINE_GPTR(native_bank));const auto size=word32(bytes+8),table=word32(bytes),count=word32(bytes+4);
   if(table==16&&count&&count<=8192&&size<=(64u<<20)&&size>=16+4*count&&raw-native_bank<size){
    const auto b=hash(bytes,size);auto begin=std::begin(catherine_asian_locations),end=std::end(catherine_asian_locations);
    auto loc=std::lower_bound(begin,end,b,[](const auto& entry,uint64_t value){return entry.bank<value;});
@@ -68,7 +68,7 @@ inline uint64_t message(uint64_t raw,uint64_t native_bank){
  return uint64_t(uintptr_t(data->data()+entry.offset[target]));
 }
 inline uint64_t raw_text(uint64_t raw){
- if(!raw)return 0;const auto* source=reinterpret_cast<const uint16_t*>(uintptr_t(raw));
+ if(!raw)return 0;const auto* source=static_cast<const uint16_t*>(CATHERINE_GPTR(raw));
  // Preserve native field meanings such as Close versus the PC Off caption.
  unsigned words=0;while(words<4096&&word16(source+words))++words;if(words==4096)return 0;++words;
  const auto h=hash(reinterpret_cast<const uint8_t*>(source),2u*words);auto first=std::begin(catherine_asian_raw_keys),last=std::end(catherine_asian_raw_keys);

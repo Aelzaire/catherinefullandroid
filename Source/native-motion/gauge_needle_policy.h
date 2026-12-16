@@ -66,7 +66,7 @@ static void ng_rotation_prepare(const Cpu*c,uint64_t o,unsigned role){
  CATHERINE_GAUGE_PRIVATE_BEGIN((uintptr_t)frame,sizeof frame);CATHERINE_GAUGE_PRIVATE_BEGIN((uintptr_t)pose,sizeof pose);
  unsigned host=_mm_getcsr();GaugeRotationSink*t=&ng_rotation[role];
  for(unsigned pass=0;pass<2;pass++){
-  memcpy(frame+0x200-144,(const void*)(uintptr_t)(c->x[29]-144),144);
+  memcpy(frame+0x200-144,(const void*)CATHERINE_GPTR((c->x[29]-144)),144);
   Cpu copy=*c;copy.x[29]=(uintptr_t)frame+0x200;rt_fpcr_sync(&copy);
   memcpy(pose,pass?(role?board.e0:board.a0):ng_needle.board+role*4,16);
   gauge_rotation_argument(&copy,(uintptr_t)pose);

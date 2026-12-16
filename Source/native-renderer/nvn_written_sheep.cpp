@@ -940,6 +940,11 @@ void wait_async_skin_region(Region&, SkinJoinReason) {}
 void wait_async_skin_jobs(SkinJoinReason) {}
 void async_skin_log() {}
 void trim_async_skin_arena() {}
+// Android/AArch64: the CPU morph kernels and native compute binding proofs are x86-only.
+struct MorphKernel;
+const MorphKernel* morph_kernel(const ShaderInfo&) { return nullptr; }
+int native_compute_bindings_mode() { return 0; }
+uint64_t g_native_compute_binding_hits=0,g_native_compute_binding_misses=0,g_native_compute_binding_verified=0;
 #endif
 
 // Read-only inspection differs from cpu_view: an upload already read by the

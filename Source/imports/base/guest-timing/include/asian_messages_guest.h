@@ -10,6 +10,6 @@ static unsigned catherine_asian_generic_id(uint64_t bank,unsigned id) {
  if(!bank||id>=sizeof(catherine_asian_generic_C)/sizeof(*catherine_asian_generic_C))return id;
  const int language=catherine_text_language_index();const unsigned count=language==7?catherine_asian_generic_K_count:catherine_asian_generic_C_count,size=language==7?catherine_asian_generic_K_size:catherine_asian_generic_C_size;
  if(LD32(bank)!=16||LD32(bank+4)!=count||LD32(bank+8)!=size)return id;
- unsigned first=LD32(bank+16);if(first>=size-40||memcmp((const void*)(uintptr_t)(bank+first+4),"MSG_2P_error_Babel",18))return id;
+ unsigned first=LD32(bank+16);if(first>=size-40||memcmp((const void*)CATHERINE_GPTR((bank+first+4)),"MSG_2P_error_Babel",18))return id;
  return language==7?catherine_asian_generic_K[id]:catherine_asian_generic_C[id];
 }
