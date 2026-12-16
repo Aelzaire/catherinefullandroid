@@ -681,6 +681,14 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     if (replay::cpu_skin_shader(*cs)) {
         // CPU-only is unconditional, including when old diagnostic environment
         // variables or pose-QA options request another path.
+#if defined(__ANDROID__)
+        // AArch64 has no CPU skinning kernels (x86 AVX/FMA only): the game's own skinning compute shader runs on
+        // the GPU below, as in earlier Android builds. Skipping it leaves the skinned vertices unwritten.
+        if (!gpu_args && [&]{ perf22::Scope ps(perf22::DispSkin); return try_cpu_skin(*cs,x,y,z); }()) {
+            perf22::seq('s');written_pose_dispatch_complete(*cs,x,false);++g_stats.dispatches;return;
+        }
+    } else
+#else
         if (!gpu_args && [&]{ perf22::Scope ps(perf22::DispSkin); return try_cpu_skin(*cs,x,y,z); }()) {
             perf22::seq('s');written_pose_dispatch_complete(*cs,x,false);
         }
@@ -688,10 +696,13 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
         ++g_stats.dispatches;
         return;
     }
+#endif
+    {
     if (!gpu_args && [&]{ perf22::Scope ps(perf22::DispMorph); return try_cpu_morph(*cs,x,y,z); }()) {
         perf22::seq('m');written_pose_dispatch_complete(*cs,x,false);++g_stats.dispatches;return;
     }
     replay::report_cpu_character_fallback(*cs,gpu_args?"indirect arguments require an unfinished GPU result":nullptr);
+    }
     perf22::seq('c');
     std::vector<const ShaderInfo*> stages{cs};
     const ProgramLayout& layout = program_layout(stages);
