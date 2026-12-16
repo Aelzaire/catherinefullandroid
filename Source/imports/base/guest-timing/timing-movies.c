@@ -4,6 +4,12 @@
 #include <stdint.h>
 #include "include/catherine_refresh.h"
 #include "include/movie_interpolation.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 static _Atomic unsigned startup_movie_depth;
 
@@ -27,11 +33,11 @@ void catherine_movie_interpolation_display_upload(uint64_t movie, uint64_t info,
     const int target = catherine_requested_movie_interpolation();
     if (!target || !catherine_fullscreen_movie_active()) return;
 
-    const uint32_t *frame = (const uint32_t *)(uintptr_t)info;
+    const uint32_t *frame = (const uint32_t *)CATHERINE_GPTR(info);
     if ((frame[6] != 30000 && frame[6] != 29970) || frame[8] != 1000) return;
 
-    const uint32_t *dimensions = (const uint32_t *)(uintptr_t)(movie + 0x5b8);
-    const uint64_t memory = *(const uint64_t *)(uintptr_t)descriptor;
-    const uint32_t stride = *(const uint32_t *)(uintptr_t)(descriptor + 12);
+    const uint32_t *dimensions = (const uint32_t *)CATHERINE_GPTR((movie + 0x5b8));
+    const uint64_t memory = *(const uint64_t *)CATHERINE_GPTR(descriptor);
+    const uint32_t stride = *(const uint32_t *)CATHERINE_GPTR((descriptor + 12));
     catherine_movie_interpolation_display(memory, dimensions[0], dimensions[1], stride, frame[0], target);
 }

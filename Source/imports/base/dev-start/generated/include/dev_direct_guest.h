@@ -8,6 +8,12 @@
 #include "dev_world_guest.h"
 #include "dev_movie_guest.h"
 #include <stdio.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 void f_700009d360(Cpu*); void f_700009bed0(Cpu*);
 void f_700009c1a0(Cpu*); void f_7000026530(Cpu*);
 void f_700009a380(Cpu*); void f_70005c8060(Cpu*);
@@ -38,7 +44,7 @@ static int catherine_dev_direct_prepare(Cpu *cpu) {
  if(result!=1)return 0;
  Cpu scratch=*cpu;
  const uint64_t buffer=(scratch.sp-0x9000ull)&~15ull;
- memcpy((void*)(uintptr_t)buffer,catherine_dev_direct_record,sizeof catherine_dev_direct_record);
+ memcpy((void*)CATHERINE_GPTR(buffer),catherine_dev_direct_record,sizeof catherine_dev_direct_record);
  scratch.sp=buffer-0x100;scratch.x[0]=buffer+0x48;f_7000026530(&scratch);
  if(!(scratch.x[0]&1)){
   catherine_dev_loader_finish(-14,"The native content entitlement check rejected this checkpoint.");return 0;
@@ -73,7 +79,7 @@ static void catherine_dev_direct_commit(Cpu *cpu) {
   return;
  }
  dev_standalone_target=0;
- memcpy((void*)(uintptr_t)buffer,catherine_dev_direct_record,sizeof catherine_dev_direct_record);
+ memcpy((void*)CATHERINE_GPTR(buffer),catherine_dev_direct_record,sizeof catherine_dev_direct_record);
  ST8(config+0xce85,1);
  const uint64_t ui=LD64(0x7000cc9060ull);if(ui)ST8(ui+0x29,1);
  c->x[0]=config+0x9818;c->x[1]=buffer+0x48;c->x[2]=0x3634;f_70005c8060(c);

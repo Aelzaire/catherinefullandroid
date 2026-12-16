@@ -25,7 +25,7 @@ inline bool old_read(uint64_t address,void* destination,size_t size){
         if(info.RegionSize>UINT64_MAX-base||base+info.RegionSize<=p)return false;
         p=base+info.RegionSize;
     }
-    std::memcpy(destination,reinterpret_cast<const void*>(address),size);return true;
+    std::memcpy(destination,CATHERINE_GPTR(address),size);return true;
 }
 inline DWORD page_size(){static const DWORD value=[](){SYSTEM_INFO info{};GetSystemInfo(&info);return info.dwPageSize;}();return value;}
 // No permission/address cache. Each fast read obtains fresh page attributes.
@@ -60,7 +60,7 @@ template<class Query>inline bool read_with_query(uint64_t address,void* destinat
 
                 }
                 if(complete){
-                    std::memcpy(destination,reinterpret_cast<const void*>(address),size);
+                    std::memcpy(destination,CATHERINE_GPTR(address),size);
                     if(selected)*selected=Path::working_set;
                     return true;
                 }

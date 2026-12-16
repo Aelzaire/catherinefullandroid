@@ -3,6 +3,12 @@
 #include "karma-native.h"
 #include "difficulty-native.h"
 #include "puzzle_recipe_guest.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 extern int catherine_dev_save_begin(const char *template_utf8_path);
 void f_700003bae0(Cpu*); void f_700003bb30(Cpu*);
 void f_700003ca40(Cpu*); void f_700003caf0(Cpu*);
@@ -36,7 +42,7 @@ static int catherine_dev_native_load(Cpu *c) {
   if(!LD64(archive_holder)){
    error=-16;error_text="The native SaveLoad archive allocation failed.";goto catherine_dev_native_restore_done;
   }
-  memset((void*)(uintptr_t)buffer,0,0x8000);
+  memset((void*)CATHERINE_GPTR(buffer),0,0x8000);
   c->x[0]=manager;c->x[1]=(uint32_t)slot;c->x[2]=buffer;f_700003ca40(c);
   for(;;){
    c->x[0]=manager;f_700003caf0(c);

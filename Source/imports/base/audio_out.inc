@@ -1,4 +1,10 @@
 #include <stdarg.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 // The SDK mixes PCM into guest memory and submits it through IAudioOut. Keep the tag
 // pending until the Windows voice releases its copy of the samples.
 extern int host_audio_open(void (*done)(void *), uint32_t channels);
@@ -134,7 +140,7 @@ static int audio_pcm(const uint32_t *message, unsigned descriptor, const void **
             fprintf(stderr, "Audio output buffer descriptor is unreadable: address=%#llx length=%llu\n", address, length);
         return 0;
     }
-    memcpy(buffer, (const void *)(uintptr_t)address, sizeof buffer);
+    memcpy(buffer, (const void *)CATHERINE_GPTR(address), sizeof buffer);
     const uint64_t capacity = buffer[2], bytes = buffer[3];
     if (bytes > capacity || bytes > 16 * 1024 * 1024 || !bytes ||
         !audio_buffer_access(buffer[1], bytes, 0)) {
@@ -144,7 +150,7 @@ static int audio_pcm(const uint32_t *message, unsigned descriptor, const void **
                     buffer[1], bytes, capacity);
         return 0;
     }
-    *data = (const void *)(uintptr_t)buffer[1];
+    *data = (const void *)CATHERINE_GPTR(buffer[1]);
     *size = (size_t)bytes;
     return 1;
 }
@@ -310,9 +316,9 @@ static void audio_get_released(uint32_t *message, uint64_t address, uint64_t cap
     const unsigned count = capacity / 8 > ready ? ready : (unsigned)(capacity / 8);
     // The SDK's singular GetReleasedAudioOutBuffer reads its output slot even when count is zero.
     if (capacity > (uint64_t)count * 8)
-        memset((void *)(uintptr_t)(address + (uint64_t)count * 8), 0, (size_t)(capacity - (uint64_t)count * 8));
+        memset((void *)CATHERINE_GPTR((address + (uint64_t)count * 8)), 0, (size_t)(capacity - (uint64_t)count * 8));
     if (count) {
-        memcpy((void *)(uintptr_t)address, completed_audio, count * 8);
+        memcpy((void *)CATHERINE_GPTR(address), completed_audio, count * 8);
         memmove(completed_audio, completed_audio + count, (completed_count - count) * 8);
 #if defined(__ANDROID__)
         memmove(completed_due, completed_due + count, (completed_count - count) * 8);

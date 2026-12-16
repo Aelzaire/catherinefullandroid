@@ -51554,7 +51554,7 @@ void f_70000850a0(Cpu *c) {
 
 void f_70000853d0(Cpu *c) {
     FN_ENTER(0x70000853d0ull);
-    const uint64_t c03_request_ticket=catherine_c03_gmd_prepare(c->x[0],(const char*)(uintptr_t)c->x[1]);
+    const uint64_t c03_request_ticket=catherine_c03_gmd_prepare(c->x[0],(const char*)CATHERINE_GPTR(c->x[1]));
     Flags F = {0};
     uint64_t x0 = c->x[0], x1 = c->x[1], x8 = c->x[8], x9 = c->x[9], x30 = c->x[30], sp_ = c->sp;
     sp_ = (uint64_t)(sp_ - 0x140ull);

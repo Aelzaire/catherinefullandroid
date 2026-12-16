@@ -14,6 +14,12 @@
 #include "ipc.h"
 #include "asset_pak.h"
 #include "guest-timing/include/controller_support_policy.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 extern unsigned graphics_connected_player_count(void);
 
 enum { SM = 2, LOG_MANAGER = 3, LOGGER = 4, APM = 5, APM_SESSION = 6, APPLET = 7, AOC = 8,
@@ -159,7 +165,7 @@ static uint32_t clock_snapshot(const uint32_t *message, unsigned payload, unsign
     snapshot.user_info = snapshot.network_info = utc.info;
     memcpy(snapshot.location, "UTC", 3);
     snapshot.type = (uint8_t)message[payload + 4];
-    memcpy((void *)(uintptr_t)address, &snapshot, sizeof snapshot);
+    memcpy((void *)CATHERINE_GPTR(address), &snapshot, sizeof snapshot);
     return 0;
 }
 
@@ -190,7 +196,7 @@ static void vibration_values(const uint32_t *m, unsigned descriptor) {
     if (!address[0] || !address[1]) return;
     size_t count = size[0] / 4 < size[1] / 16 ? size[0] / 4 : size[1] / 16;
     for (size_t i = 0; i < count && i < 8; ++i)
-        vibration_value(((const uint32_t *)(uintptr_t)address[0])[i], (const uint32_t *)(uintptr_t)address[1] + i * 4);
+        vibration_value(((const uint32_t *)CATHERINE_GPTR(address[0]))[i], (const uint32_t *)CATHERINE_GPTR(address[1]) + i * 4);
 }
 #endif
 
@@ -284,11 +290,11 @@ static int applet_command(uint32_t *message, unsigned object, unsigned command,
         if(offset<0 || (uint64_t)offset>storage[object-300].size ||
            length>storage[object-300].size-offset)return 0;
         if (command == 10) {
-            memcpy(storage[object-300].data+offset,(void *)(uintptr_t)address,(size_t)length);
+            memcpy(storage[object-300].data+offset,(void *)CATHERINE_GPTR(address),(size_t)length);
             if(library_applet_id==0xc&&offset==0&&length>=6&&storage[object-300].size>=0x430)
                 catherine_controller_support_parse(&controller_support_request,storage[object-300].data,(size_t)length);
         }
-        else { fprintf(stderr,"Storage read %llu offset %lld address %#llx first %#x\n",length,offset,address,*(uint32_t *)storage[object-300].data); memcpy((void *)(uintptr_t)address,storage[object-300].data+offset,(size_t)length); }
+        else { fprintf(stderr,"Storage read %llu offset %lld address %#llx first %#x\n",length,offset,address,*(uint32_t *)storage[object-300].data); memcpy((void *)CATHERINE_GPTR(address),storage[object-300].data+offset,(size_t)length); }
     }
     else {
         fprintf(stderr,"Unhandled applet object %u command %u\n",object,command);
@@ -327,7 +333,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
     }
     if ((immediate == 0x12 || immediate == 0x17) && ipc_event((uint32_t)cpu->x[0])) { ResetEvent(ipc_event((uint32_t)cpu->x[0])); cpu->x[0]=0; return 1; }
     if (immediate == 0x1f) {
-        const char *name = (const char *)(uintptr_t)cpu->x[1];
+        const char *name = (const char *)CATHERINE_GPTR(cpu->x[1]);
         if (strcmp(name, "sm:")) {
             fprintf(stderr, "Unknown port %.12s\n", name);
             exit(4);
@@ -340,7 +346,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
         (cpu->x[0] > NIFM_REQUEST && !session_type[cpu->x[0]])) return 0;
     uint32_t session = (uint32_t)cpu->x[0];
     uint32_t handle = session_type[session] ? session_type[session] : session;
-    uint32_t *m = (uint32_t *)(uintptr_t)cpu->tpidrro;
+    uint32_t *m = (uint32_t *)CATHERINE_GPTR(cpu->tpidrro);
     unsigned type = m[0] & 0xffff, words = m[1] & 0x3ff, pos = 2;
     if (type == 2 || type == 15) { is_domain[session]=0; cpu->x[0] = 0; return 1; }
     if (m[1] >> 31) {
@@ -475,7 +481,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
         uint64_t address=d[1]|((uint64_t)(d[2]>>28)<<32)|((uint64_t)((d[2]>>2)&0x3fffff)<<36);
         uint64_t length=d[0]|((uint64_t)((d[2]>>24)&15)<<32);
         if(!length && ((m[1]>>10)&15)) { d=m+pos+words; address=d[0]|((uint64_t)(d[1]&0xffff)<<32); length=d[1]>>16; }
-        if(length>=8) { memset((void *)(uintptr_t)address,0,(size_t)length); memcpy((void *)(uintptr_t)address,"en-US",5); }
+        if(length>=8) { memset((void *)CATHERINE_GPTR(address),0,(size_t)length); memcpy((void *)CATHERINE_GPTR(address),"en-US",5); }
         reply(m,0,0,1);
     } else if (handle == SETTINGS && !is_domain[session] && (command == 3 || command == 6)) {
         reply(m,0,0,1);
@@ -491,7 +497,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
             uint64_t address=d[1]|((uint64_t)(d[2]>>28)<<32)|((uint64_t)((d[2]>>2)&0x3fffff)<<36);
             uint64_t length=d[0]|((uint64_t)((d[2]>>24)&15)<<32);
             if(!length && ((m[1]>>10)&15)) { d=m+pos+words; address=d[0]|((uint64_t)(d[1]&0xffff)<<32); length=d[1]>>16; }
-            if(length>=16) { memset((void *)(uintptr_t)address,0,(size_t)length); *(uint64_t *)(uintptr_t)address=1; }
+            if(length>=16) { memset((void *)CATHERINE_GPTR(address),0,(size_t)length); *(uint64_t *)CATHERINE_GPTR(address)=1; }
             domain_reply(m,0,1,4,0,0);
         }
         else if (command == 0 || command == 1) domain_reply(m,0,1,4,0,0);
@@ -599,7 +605,7 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
             uint32_t *d=m+out_index;
             uint64_t address=d[1]|((uint64_t)(d[2]>>28)<<32)|((uint64_t)((d[2]>>2)&0x3fffff)<<36);
             uint64_t capacity=d[0]|((uint64_t)((d[2]>>24)&15)<<32);
-            if (capacity>=6) memcpy((void *)(uintptr_t)address,"Audio",6);
+            if (capacity>=6) memcpy((void *)CATHERINE_GPTR(address),"Audio",6);
         }
         uint32_t rate=48000,channels=2;
         if(payload+6<=pos+words){rate=m[payload+4];channels=m[payload+5]&0xffff;if(!rate)rate=48000;if(!channels)channels=2;}
@@ -661,9 +667,9 @@ int ipc_svc(Cpu *cpu, uint32_t immediate) {
                 (uint64_t)length<=total-(uint64_t)offset && (uint64_t)length<=capacity;
             int read_ok=0;
             if(valid) {
-                if(packed) read_ok=asset_pak_read_romfs((void *)(uintptr_t)address,(uint64_t)offset,(size_t)length);
+                if(packed) read_ok=asset_pak_read_romfs((void *)CATHERINE_GPTR(address),(uint64_t)offset,(size_t)length);
                 else read_ok=!_fseeki64(file,offset,SEEK_SET) &&
-                    fread((void *)(uintptr_t)address,1,(size_t)length,file)==(size_t)length;
+                    fread((void *)CATHERINE_GPTR(address),1,(size_t)length,file)==(size_t)length;
             }
             if(!read_ok) {
                 if(file)fclose(file);fprintf(stderr,"RomFS read failed%s%s\n",packed?": ":"",packed?asset_pak_error():"");exit(4);

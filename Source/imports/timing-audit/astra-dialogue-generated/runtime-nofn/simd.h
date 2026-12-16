@@ -9,6 +9,32 @@
 // round-to-nearest outside the slow paths, with FTZ|DAZ equal to FPCR.FZ (cpu.h rt_fpcr_sync keeps it so); fma must be
 // correctly rounded: -march=x86-64-v3 has the FMA instruction, and the v2 build links runtime/fma.c for it.
 #pragma once
+#include <stdint.h>
+#ifndef CATHERINE_GUEST_WINDOW_DEFINED
+#define CATHERINE_GUEST_WINDOW_DEFINED
+// Guest window (Android): the game's code images live at guest 0x7000000000. When that range is taken on a device
+// (Samsung's Scudo reserve on the Galaxy Z Fold7), platform/guest_host_linux.inc maps the window elsewhere and sets
+// the delta; every guest access translates through CATHERINE_GX. Delta 0 (the range was free): unchanged addresses.
+#if defined(__ANDROID__)
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern uint64_t catherine_guest_window_delta __attribute__((visibility("hidden")));
+#ifdef __cplusplus
+}
+#endif
+#define CATHERINE_GW_BASE 0x7000000000ull
+#define CATHERINE_GW_SIZE 0x40000000ull
+static inline __attribute__((always_inline)) uint64_t catherine_gx(uint64_t a) {
+    return a + ((a - CATHERINE_GW_BASE) < CATHERINE_GW_SIZE ? catherine_guest_window_delta : 0);
+}
+#define CATHERINE_GX(a) catherine_gx((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)catherine_gx((uint64_t)(a)))
+#else
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
+#endif
 #include <fenv.h>
 #include <immintrin.h>
 #include <math.h>
@@ -44,8 +70,8 @@ typedef u128 __attribute__((aligned(1), may_alias)) u128u;
 #define VSF32(n) (*(saf32 *)&c->v[n])
 #define VSF64(n) (*(saf64 *)&c->v[n])
 #define VHI64(n) (((sa64 *)&c->v[n])[1])
-#define LD128(a) (*(const u128u *)(uintptr_t)(a))
-#define ST128(a, v) (*(u128u *)(uintptr_t)(a) = (u128)(v))
+#define LD128(a) (*(const u128u *)(uintptr_t)CATHERINE_GX(a))
+#define ST128(a, v) (*(u128u *)(uintptr_t)CATHERINE_GX(a) = (u128)(v))
 #define SHUF __builtin_shufflevector
 #define CVT __builtin_convertvector
 

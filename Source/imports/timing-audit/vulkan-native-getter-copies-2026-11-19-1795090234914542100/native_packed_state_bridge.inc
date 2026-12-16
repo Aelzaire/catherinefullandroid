@@ -26,10 +26,10 @@ namespace {
 struct PackedShadow{
  alignas(16) uint8_t input[24],scratch[16],joined[48];uint64_t source=0,output=0,actual=0;size_t bytes=0,size=0,out_bytes=0;
  PackedShadow(uint64_t s,size_t n,uint64_t o,size_t on):bytes(n),out_bytes(on){
-  if(o&&catherine::native_view::overlaps(s,n,o,on)){actual=std::min(s,o);size=size_t(std::max(s+n,o+on)-actual);std::memcpy(joined,reinterpret_cast<const void*>(actual),size);source=uint64_t(joined)+(s-actual);output=uint64_t(joined)+(o-actual);}
-  else{std::memcpy(input,reinterpret_cast<const void*>(s),n);source=uint64_t(input);if(o){std::memcpy(scratch,reinterpret_cast<const void*>(o),on);output=uint64_t(scratch);}}
+  if(o&&catherine::native_view::overlaps(s,n,o,on)){actual=std::min(s,o);size=size_t(std::max(s+n,o+on)-actual);std::memcpy(joined,CATHERINE_GPTR(actual),size);source=uint64_t(joined)+(s-actual);output=uint64_t(joined)+(o-actual);}
+  else{std::memcpy(input,CATHERINE_GPTR(s),n);source=uint64_t(input);if(o){std::memcpy(scratch,CATHERINE_GPTR(o),on);output=uint64_t(scratch);}}
  }
- bool equal(uint64_t s,uint64_t o)const{return size?!std::memcmp(joined,reinterpret_cast<const void*>(actual),size):!std::memcmp(input,reinterpret_cast<const void*>(s),bytes)&&(!o||!std::memcmp(scratch,reinterpret_cast<const void*>(o),out_bytes));}
+ bool equal(uint64_t s,uint64_t o)const{return size?!std::memcmp(joined,CATHERINE_GPTR(actual),size):!std::memcmp(input,CATHERINE_GPTR(s),bytes)&&(!o||!std::memcmp(scratch,CATHERINE_GPTR(o),out_bytes));}
 };
 }
 extern "C" int catherine_native_packed_state(nx::CPU* cpu,unsigned kind,uint64_t address,const uint64_t* args,unsigned argc,int compare,uint64_t* result){

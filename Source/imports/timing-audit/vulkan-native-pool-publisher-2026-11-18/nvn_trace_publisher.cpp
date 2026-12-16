@@ -38,7 +38,8 @@ std::atomic<uint64_t> g_seq{0};
 
 std::string guest_str(uint64_t addr) {
     if (!addr) return "(null)";
-    return std::string(reinterpret_cast<const char*>(addr), strnlen(reinterpret_cast<const char*>(addr), 256));
+    const char* text = static_cast<const char*>(CATHERINE_GPTR(addr));
+    return std::string(text, strnlen(text, 256));
 }
 
 void write_line(const char* line) {  // g_lock held
@@ -204,7 +205,7 @@ uint64_t real_proc(CPU& c, const char* name) {
         std::lock_guard lk(lock);
         auto existing = cache.find(key);
         if (existing != cache.end()) return remember(existing);
-        std::memcpy(reinterpret_cast<void*>(scratch), name, key.size() + 1);
+        std::memcpy(CATHERINE_GPTR(scratch), name, key.size() + 1);
         real = guest_call(c, loader, {scratch});
         remember(cache.emplace(std::string(key), real).first);
     }

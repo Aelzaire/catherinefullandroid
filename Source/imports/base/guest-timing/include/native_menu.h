@@ -4,6 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 /* Original brush lettering for the PC-only piano key, in a 144 x 38 cell. */
 typedef struct {
@@ -103,7 +109,7 @@ static void catherine_patch_piano_labels(uint64_t address, uint32_t size)
         LD32(address + 16) != atlas_width || LD32(address + 84) != 0x35545844u) {
         return;
     }
-    uint8_t *pixels = (uint8_t *)(uintptr_t)(address + dds_header);
+    uint8_t *pixels = (uint8_t *)CATHERINE_GPTR((address + dds_header));
     uint32_t signature = 2166136261u;
     for (size_t i = 512 * atlas_width; i < 528 * atlas_width; ++i) {
         signature = (signature ^ pixels[i]) * 16777619u;

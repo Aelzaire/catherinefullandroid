@@ -8,6 +8,31 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#ifndef CATHERINE_GUEST_WINDOW_DEFINED
+#define CATHERINE_GUEST_WINDOW_DEFINED
+// Guest window (Android): the game's code images live at guest 0x7000000000. When that range is taken on a device
+// (Samsung's Scudo reserve on the Galaxy Z Fold7), platform/guest_host_linux.inc maps the window elsewhere and sets
+// the delta; every guest access translates through CATHERINE_GX. Delta 0 (the range was free): unchanged addresses.
+#if defined(__ANDROID__)
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern uint64_t catherine_guest_window_delta __attribute__((visibility("hidden")));
+#ifdef __cplusplus
+}
+#endif
+#define CATHERINE_GW_BASE 0x7000000000ull
+#define CATHERINE_GW_SIZE 0x40000000ull
+static inline __attribute__((always_inline)) uint64_t catherine_gx(uint64_t a) {
+    return a + ((a - CATHERINE_GW_BASE) < CATHERINE_GW_SIZE ? catherine_guest_window_delta : 0);
+}
+#define CATHERINE_GX(a) catherine_gx((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)catherine_gx((uint64_t)(a)))
+#else
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
+#endif
 #include <limits>
 #include <type_traits>
 
@@ -106,29 +131,29 @@ struct JmpState {
 template <typename T>
 NX_INLINE T ld(uint64_t a) {
     T v;
-    std::memcpy(&v, reinterpret_cast<const void*>(a), sizeof(T));
+    std::memcpy(&v, reinterpret_cast<const void*>(CATHERINE_GX(a)), sizeof(T));
     return v;
 }
 
 template <typename T>
 NX_INLINE void st(uint64_t a, T v) {
-    std::memcpy(reinterpret_cast<void*>(a), &v, sizeof(T));
+    std::memcpy(reinterpret_cast<void*>(CATHERINE_GX(a)), &v, sizeof(T));
 }
 
 template <typename T>
 NX_INLINE T ld_acq(uint64_t a) {
-    return __atomic_load_n(reinterpret_cast<T*>(a), __ATOMIC_ACQUIRE);
+    return __atomic_load_n(reinterpret_cast<T*>(CATHERINE_GX(a)), __ATOMIC_ACQUIRE);
 }
 
 template <typename T>
 NX_INLINE void st_rel(uint64_t a, T v) {
-    __atomic_store_n(reinterpret_cast<T*>(a), v, __ATOMIC_RELEASE);
+    __atomic_store_n(reinterpret_cast<T*>(CATHERINE_GX(a)), v, __ATOMIC_RELEASE);
 }
 
 // Exclusive monitor: LDXR remembers (address, value); STXR succeeds if memory still holds that value.
 template <typename T>
 NX_INLINE T ldxr(CPU& c, uint64_t a) {
-    T v = __atomic_load_n(reinterpret_cast<T*>(a), __ATOMIC_ACQUIRE);
+    T v = __atomic_load_n(reinterpret_cast<T*>(CATHERINE_GX(a)), __ATOMIC_ACQUIRE);
     c.excl_addr = a;
     c.excl_val = v;
     return v;
@@ -139,7 +164,7 @@ NX_INLINE uint32_t stxr(CPU& c, uint64_t a, T v) {
     if (c.excl_addr != a) return 1;
     c.excl_addr = ~0ull;
     T expected = static_cast<T>(c.excl_val);
-    return __atomic_compare_exchange_n(reinterpret_cast<T*>(a), &expected, v, false, __ATOMIC_SEQ_CST,
+    return __atomic_compare_exchange_n(reinterpret_cast<T*>(CATHERINE_GX(a)), &expected, v, false, __ATOMIC_SEQ_CST,
                                        __ATOMIC_SEQ_CST)
                ? 0
                : 1;
@@ -155,7 +180,7 @@ NX_INLINE void ldxp(CPU& c, uint64_t a, T& lo, T& hi) {
         uint64_t v = ldxr<uint64_t>(c, a);
         lo = T(v), hi = T(v >> 32);
     } else {
-        unsigned __int128 v = __atomic_load_n(reinterpret_cast<unsigned __int128*>(a), __ATOMIC_ACQUIRE);
+        unsigned __int128 v = __atomic_load_n(reinterpret_cast<unsigned __int128*>(CATHERINE_GX(a)), __ATOMIC_ACQUIRE);
         c.excl_addr = a;
         c.excl_val = uint64_t(v), c.excl_val_hi = uint64_t(v >> 64);
         lo = T(v), hi = T(v >> 64);
@@ -171,7 +196,7 @@ NX_INLINE uint32_t stxp(CPU& c, uint64_t a, T lo, T hi) {
         c.excl_addr = ~0ull;
         unsigned __int128 expected = (unsigned __int128)c.excl_val_hi << 64 | c.excl_val;
         unsigned __int128 v = (unsigned __int128)hi << 64 | lo;
-        return __atomic_compare_exchange_n(reinterpret_cast<unsigned __int128*>(a), &expected, v, false,
+        return __atomic_compare_exchange_n(reinterpret_cast<unsigned __int128*>(CATHERINE_GX(a)), &expected, v, false,
                                            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
                    ? 0
                    : 1;

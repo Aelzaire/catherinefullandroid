@@ -1,12 +1,18 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 namespace catherine::native_view {
 enum Kind : uint32_t { Levels, Layers, Swizzle, Format, Count };
 inline constexpr uint64_t addresses[Count]={0x7005427ca0ull,0x7005427cc0ull,0x7005427d00ull,0x7005427ce0ull};
-template<class T> inline T load(uint64_t address){T value;std::memcpy(&value,reinterpret_cast<const void*>(address),sizeof value);return value;}
-inline void store(uint64_t address,uint32_t value){std::memcpy(reinterpret_cast<void*>(address),&value,sizeof value);}
+template<class T> inline T load(uint64_t address){T value;std::memcpy(&value,CATHERINE_GPTR(address),sizeof value);return value;}
+inline void store(uint64_t address,uint32_t value){std::memcpy(CATHERINE_GPTR(address),&value,sizeof value);}
 // Exact ordered SDK getter operations. Outputs may overlap the view itself, so
 // flags and subsequent components are read only after preceding writes.
 template<class Guest> inline void execute(Guest& c,uint32_t kind){

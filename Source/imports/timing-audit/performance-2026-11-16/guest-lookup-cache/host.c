@@ -14,6 +14,10 @@
 #include <stdlib.h>
 #include <time.h>
 #include "cpu.h"
+#ifndef CATHERINE_GPTR
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #include "thread_affinity.h"
 #include "thread_lifetime.h"
 #include "layout.h"
@@ -99,7 +103,7 @@ void fnprof_hit(uint64_t pc, uint64_t lr, uint64_t x0) {
     if (!trace_boot) return;
     if (pc == 0x70000f6360ull && lr == 0x70002361fcull) {
         static _Thread_local uint64_t last_movie_state = UINT64_MAX;
-        const volatile uint32_t *player = (const volatile uint32_t *)(uintptr_t)0x7000d0637cull;
+        const volatile uint32_t *player = (const volatile uint32_t *)CATHERINE_GPTR(0x7000d0637cull);
         uint64_t state = (uint64_t)player[1] << 32 | player[0];
         if (state != last_movie_state) {
             last_movie_state = state;
@@ -108,7 +112,7 @@ void fnprof_hit(uint64_t pc, uint64_t lr, uint64_t x0) {
     } else if (pc == 0x7000344e10ull && lr == 0x7000344b00ull) {
         static _Thread_local unsigned logged;
         if (logged++ < 4) {
-            const unsigned char *planes = (const void *)(uintptr_t)x0;
+            const unsigned char *planes = (const void *)CATHERINE_GPTR(x0);
             uint64_t y, uv, dest;
             uint32_t dimensions[2], stride, uv_stride, dest_layout[3];
             memcpy(&y, planes + 8, sizeof y);
@@ -138,7 +142,7 @@ void fnprof_hit(uint64_t pc, uint64_t lr, uint64_t x0) {
             !(page.Protect & (PAGE_GUARD | PAGE_NOACCESS))) {
             size_t readable = (uintptr_t)page.BaseAddress + page.RegionSize - x0;
             fprintf(stderr, "Boot call %#llx from %#llx: %.*s\n", pc, lr,
-                    (int)(readable < 100 ? readable : 100), argument);
+                    (int)(readable < 100 ? readable : 100), (const char *)CATHERINE_GPTR(x0));
         }
     }
 }
@@ -181,7 +185,7 @@ void rt_dispatch(Cpu *c) {
      if(!guest) {
          if(!current_fiber){fputs("Fiber return without current fiber\n",stderr);exit(4);}
          current_fiber=NULL;
-         *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)(c->tpidrro+0x1f8)+0x70)=0;
+         *(uint64_t *)CATHERINE_GPTR(*(uint64_t *)CATHERINE_GPTR(c->tpidrro+0x1f8)+0x70)=0;
          SwitchToFiber(root_fiber);
          return;
      }
@@ -192,10 +196,10 @@ void rt_dispatch(Cpu *c) {
          if(!target)exit(4);
          target->guest=guest;
          target->cpu=*c;
-         target->cpu.pc=*(uint64_t *)(uintptr_t)(guest+0x28);
-         target->cpu.x[0]=*(uint64_t *)(uintptr_t)(guest+0x30);
-         target->cpu.sp=(*(uint64_t *)(uintptr_t)(guest+0x38)+
-                         *(uint64_t *)(uintptr_t)(guest+0x48))&~15ull;
+         target->cpu.pc=*(uint64_t *)CATHERINE_GPTR(guest+0x28);
+         target->cpu.x[0]=*(uint64_t *)CATHERINE_GPTR(guest+0x30);
+         target->cpu.sp=(*(uint64_t *)CATHERINE_GPTR(guest+0x38)+
+                         *(uint64_t *)CATHERINE_GPTR(guest+0x48))&~15ull;
          target->host=CreateFiber(1024*1024,fiber_main,target);
          if(!target->host)exit(4);
          target->next=fibers;fibers=target;
@@ -204,10 +208,10 @@ void rt_dispatch(Cpu *c) {
      }
      Fiber *previous=current_fiber;
      current_fiber=target;
-     *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)(c->tpidrro+0x1f8)+0x70)=guest;
+     *(uint64_t *)CATHERINE_GPTR(*(uint64_t *)CATHERINE_GPTR(c->tpidrro+0x1f8)+0x70)=guest;
      SwitchToFiber(target->host);
      current_fiber=previous;
-     *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)(c->tpidrro+0x1f8)+0x70)=previous?previous->guest:0;
+     *(uint64_t *)CATHERINE_GPTR(*(uint64_t *)CATHERINE_GPTR(c->tpidrro+0x1f8)+0x70)=previous?previous->guest:0;
      return;
  }
  if(c->pc==0x7100000010ull) { puts("Loader callback reached"); return; }
@@ -229,7 +233,7 @@ static void WINAPI fiber_main(void *argument) {
     uint64_t next=fiber->cpu.x[0];
     if(next){fiber->cpu.pc=MOD_SDK_BASE+0x32f170;rt_dispatch(&fiber->cpu);}
     current_fiber=NULL;
-    *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)(fiber->cpu.tpidrro+0x1f8)+0x70)=0;
+    *(uint64_t *)CATHERINE_GPTR(*(uint64_t *)CATHERINE_GPTR(fiber->cpu.tpidrro+0x1f8)+0x70)=0;
     SwitchToFiber(root_fiber);
     abort();
 }
@@ -390,7 +394,7 @@ static void wait_guest_objects(Cpu *c) {
     }
     HANDLE handles[MAXIMUM_WAIT_OBJECTS],originals[MAXIMUM_WAIT_OBJECTS];
     unsigned indices[MAXIMUM_WAIT_OBJECTS];
-    const uint32_t *guest = (const uint32_t *)(uintptr_t)c->x[1];
+    const uint32_t *guest = (const uint32_t *)CATHERINE_GPTR(c->x[1]);
     unsigned unique = 0;
     AcquireSRWLockShared(&thread_affinity_lock);
     for (unsigned i = 0; i < count; ++i) {
@@ -487,7 +491,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      if(info.State==MEM_FREE && !VirtualAlloc((void *)(uintptr_t)base,size,MEM_RESERVE,PAGE_NOACCESS))goto unhandled;
      if(info.State!=MEM_FREE&&info.State!=MEM_RESERVE)goto unhandled;
      if(!VirtualAlloc((void *)(uintptr_t)address,0x40000,MEM_COMMIT,PAGE_READWRITE))goto unhandled;
-     unsigned char *npad=(unsigned char *)(uintptr_t)(address+0x9a00);
+     unsigned char *npad=(unsigned char *)CATHERINE_GPTR(address+0x9a00);
      for(unsigned player=0;player<2;++player){
          unsigned char *entry=npad+player*0x5000;
          *(uint32_t *)entry=player?0:1;
@@ -506,14 +510,24 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      const uint64_t sizes[]={MOD_MAIN_SIZE,MOD_SUBSDK0_SIZE,MOD_SUBSDK1_SIZE,MOD_SDK_SIZE};
      uint64_t low=0x7000000000ull,high=1ull<<39;
      struct {uint64_t base,size;uint32_t state,attr,perm,ipc,device,pad;} m={0};
-     if(address>=high){low=high;high=0;m.state=0x10;}
+     int beyond_window=0;
+#if defined(__ANDROID__)
+     // A moved guest window only translates its first GiB: report the rest as inaccessible so the game's own
+     // mappings stay inside it.
+     if(catherine_guest_window_relocated()) {
+         if(address>=CATHERINE_GW_BASE+CATHERINE_GW_SIZE){low=CATHERINE_GW_BASE+CATHERINE_GW_SIZE;m.state=0x10;beyond_window=1;}
+         else high=CATHERINE_GW_BASE+CATHERINE_GW_SIZE;
+     }
+#endif
+     if(beyond_window){}
+     else if(address>=high){low=high;high=0;m.state=0x10;}
      else for(unsigned i=0;i<4;i++){
          uint64_t end=bases[i]+sizes[i];
          if(address>=bases[i]&&address<end){low=bases[i];high=end;m.state=4;m.perm=3;break;}
          if(end<=address&&end>low)low=end;
          if(bases[i]>address&&bases[i]<high)high=bases[i];
      }
-     m.base=low;m.size=high-low;memcpy((void *)(uintptr_t)c->x[0],&m,sizeof m);
+     m.base=low;m.size=high-low;memcpy(CATHERINE_GPTR(c->x[0]),&m,sizeof m);
      c->x[0]=c->x[1]=0;return;
  }
  if (imm==0x16 && c->x[0]>=200 && c->x[0]<200+ARRAYSIZE(threads)) {
@@ -556,7 +570,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
          if(base>address && base<high)high=base;
      }
      m.base=low;m.size=high-low;
-     memcpy((void *)(uintptr_t)c->x[0],&m,sizeof m);c->x[0]=c->x[1]=0;return;
+     memcpy(CATHERINE_GPTR(c->x[0]),&m,sizeof m);c->x[0]=c->x[1]=0;return;
  }
  if(imm==0x13 && c->x[0]==300 && c->x[2]==4096 && c->x[3]==1 && !(c->x[1]&4095)) {
      uint64_t address=c->x[1],base=address&~0xffffull;
@@ -567,9 +581,10 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      if(region.State!=MEM_FREE && region.State!=MEM_RESERVE)goto unhandled;
      unsigned char *memory=VirtualAlloc((void *)(uintptr_t)address,4096,MEM_COMMIT,PAGE_READWRITE);
      if(!memory)goto unhandled;
+     unsigned char *memory_host=(unsigned char *)CATHERINE_GPTR(memory);
      uint64_t context[4]={(uint64_t)time(NULL)-rt_ticks()/19200000,0,0,0};
      unsigned offsets[]={0x38,0x80};
-     for(unsigned i=0;i<2;i++){memcpy(memory+offsets[i]+8,context,sizeof context);memcpy(memory+offsets[i]+40,context,sizeof context);}
+     for(unsigned i=0;i<2;i++){memcpy(memory_host+offsets[i]+8,context,sizeof context);memcpy(memory_host+offsets[i]+40,context,sizeof context);}
      DWORD old;
      if(!VirtualProtect(memory,4096,PAGE_READONLY,&old))goto unhandled;
      c->x[0]=0;return;
@@ -585,7 +600,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
          if(info.State==MEM_COMMIT){m.state=5;m.perm=3;}
      } else if(address<base) {m.base=0x3100010000ull+64*0x10000ull;m.size=base-m.base;}
      else {m.base=end;m.size=0x7000000000ull-end;}
-     memcpy((void *)(uintptr_t)c->x[0],&m,sizeof m);c->x[0]=c->x[1]=0;return;
+     memcpy(CATHERINE_GPTR(c->x[0]),&m,sizeof m);c->x[0]=c->x[1]=0;return;
  }
  if(imm==1) {
      uint64_t size=c->x[1];
@@ -698,7 +713,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      uint64_t dst=c->x[0],src=c->x[1],size=c->x[2]; DWORD old;
      if(!size || ((dst|src|size)&4095) || dst<0x3000100000ull || dst+size>0x3040000000ull) { c->x[0]=0xd401; return; }
      if(!VirtualProtect((void *)(uintptr_t)src,size,PAGE_READWRITE,&old))goto unhandled;
-     memcpy((void *)(uintptr_t)src,(void *)(uintptr_t)dst,size);
+     memcpy(CATHERINE_GPTR(src),CATHERINE_GPTR(dst),size);
      if(!VirtualFree((void *)(uintptr_t)dst,size,MEM_DECOMMIT))goto unhandled;
      c->x[0]=0;return;
  }
@@ -715,7 +730,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      void *p=VirtualAlloc((void *)(uintptr_t)dst,size,MEM_COMMIT,PAGE_READWRITE);
      DWORD old;
      if(!p)goto unhandled;
-     memcpy(p,(void *)(uintptr_t)src,size);
+     memcpy(CATHERINE_GPTR(p),CATHERINE_GPTR(src),size);
      if(!VirtualProtect((void *)(uintptr_t)src,size,PAGE_NOACCESS,&old)) goto unhandled;
      c->x[0]=0;
      return;
@@ -726,7 +741,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      struct {uint64_t base,size;uint32_t state,attr,perm,ipc,device,pad;} m={
          (uintptr_t)info.BaseAddress,info.RegionSize,info.State==MEM_COMMIT?11:0,0,
          info.State==MEM_COMMIT?3:0,0,0,0};
-     memcpy((void *)(uintptr_t)c->x[0],&m,sizeof m);c->x[0]=c->x[1]=0;return;
+     memcpy(CATHERINE_GPTR(c->x[0]),&m,sizeof m);c->x[0]=c->x[1]=0;return;
  }
  if (imm==0x2c || imm==0x2d) {
      uint64_t address=c->x[0], size=c->x[1], base=(uintptr_t)alias;
@@ -740,15 +755,15 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
      return;
  }
  if (imm==0x1d) {
-     volatile LONG *condition=(volatile LONG *)(uintptr_t)c->x[0];
+     volatile LONG *condition=(volatile LONG *)CATHERINE_GPTR(c->x[0]);
      if (InterlockedCompareExchange(condition,0,0)!=0) goto unhandled;
      c->x[0]=0;
      return;
  }
  if (imm==6 && c->x[2]>=0x3000000000ull && c->x[2]<0x3000100000ull) {
  struct {uint64_t base,size;uint32_t state,attr,perm,ipc,device,pad;} m={0x3000000000ull,0x100000,11,0,3,0,0,0};
- memcpy((void *)(uintptr_t)c->x[0],&m,sizeof m);c->x[0]=c->x[1]=0;return; }
- if (imm==6 && c->x[2]<0x8000000) { struct {uint64_t base,size;uint32_t state,attr,perm,ipc,device,pad;} m={0,0x8000000,0,0,0,0,0,0};memcpy((void *)(uintptr_t)c->x[0],&m,sizeof m);c->x[0]=c->x[1]=0;return; }
+ memcpy(CATHERINE_GPTR(c->x[0]),&m,sizeof m);c->x[0]=c->x[1]=0;return; }
+ if (imm==6 && c->x[2]<0x8000000) { struct {uint64_t base,size;uint32_t state,attr,perm,ipc,device,pad;} m={0,0x8000000,0,0,0,0,0,0};memcpy(CATHERINE_GPTR(c->x[0]),&m,sizeof m);c->x[0]=c->x[1]=0;return; }
  if (imm==0x0c && c->x[1]==1) {c->x[0]=0;c->x[1]=44;return;}
  if (imm==0x25 && c->x[1]==1) {c->x[0]=0;c->x[1]=1;return;}
  if (imm==0x29) {uint64_t v=0; switch((uint32_t)c->x[1]) {
@@ -761,7 +776,7 @@ void rt_svc(Cpu *c,uint32_t imm,uint64_t pc) {
  case 14:v=0x3000000000ull;break;case 15:v=1ull<<30;break;
  case 16:v=32ull<<20;break;case 17:v=0;break;case 18:v=0x0100bf00112c0000ull;break;
  default:goto unhandled; } c->x[0]=0;c->x[1]=v;return; }
-unhandled: if(imm==0x26) { uint64_t fp=c->x[29]; for(int i=0;i<16 && fp>=0x1000000000ull && fp<0x7000000000ull;i++){ uint64_t *f=(uint64_t *)(uintptr_t)fp; fprintf(stderr,"frame %d fp=%#llx lr=%#llx\n",i,fp,f[1]); if(f[0]<=fp || f[0]-fp>0x100000)break;fp=f[0]; } } if(imm==0x26) fprintf(stderr,"Break detail value=%#x lr=%#llx sp=%#llx\n",c->x[1] && c->x[2]>=4 ? *(uint32_t *)(uintptr_t)c->x[1] : 0,c->x[30],c->sp); fprintf(stderr,"Unhandled SVC %#x at %#llx x0=%#llx x1=%#llx x2=%#llx x3=%#llx\n",imm,pc,c->x[0],c->x[1],c->x[2],c->x[3]);exit(4);}
+unhandled: if(imm==0x26) { uint64_t fp=c->x[29]; for(int i=0;i<16 && fp>=0x1000000000ull && fp<0x7000000000ull;i++){ uint64_t *f=(uint64_t *)CATHERINE_GPTR(fp); fprintf(stderr,"frame %d fp=%#llx lr=%#llx\n",i,fp,f[1]); if(f[0]<=fp || f[0]-fp>0x100000)break;fp=f[0]; } } if(imm==0x26) fprintf(stderr,"Break detail value=%#x lr=%#llx sp=%#llx\n",c->x[1] && c->x[2]>=4 ? *(uint32_t *)CATHERINE_GPTR(c->x[1]) : 0,c->x[30],c->sp); fprintf(stderr,"Unhandled SVC %#x at %#llx x0=%#llx x1=%#llx x2=%#llx x3=%#llx\n",imm,pc,c->x[0],c->x[1],c->x[2],c->x[3]);exit(4);}
 void rt_udf(Cpu *c,uint64_t pc) {(void)c;fprintf(stderr,"Guest trap %#llx\n",pc);exit(5);}
 uint64_t rt_ticks(void) { LARGE_INTEGER x,f;QueryPerformanceCounter(&x);QueryPerformanceFrequency(&f);return (x.QuadPart/f.QuadPart)*19200000ull+(x.QuadPart%f.QuadPart)*19200000ull/f.QuadPart;}
 #ifdef _WIN32
@@ -770,14 +785,15 @@ static LONG WINAPI fault(EXCEPTION_POINTERS *e) {fprintf(stderr,"Fault %#lx at g
 static void load(const char *name,uint64_t base,size_t size) {
     void *p=VirtualAlloc((void *)(uintptr_t)base,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     int packed=asset_pak_initialize(),ok=0;
-    if(p && packed==1) ok=asset_pak_read(name+7,p,size); // Existing names begin "assets/".
+    void *host=p?CATHERINE_GPTR(p):NULL;  // p is the guest address; host is where its bytes live
+    if(p && packed==1) ok=asset_pak_read(name+7,host,size); // Existing names begin "assets/".
     else if(p && packed==0) {
         FILE *f=NULL;
-        if(!fopen_s(&f,name,"rb") && f) {ok=fread(p,1,size,f)==size;fclose(f);}
+        if(!fopen_s(&f,name,"rb") && f) {ok=fread(host,1,size,f)==size;fclose(f);}
     }
     if(!ok){fprintf(stderr,"Could not load %s%s%s\n",name,!p?": its guest address range is already in use":packed?": ":"",p&&packed?asset_pak_error():"");
 #if defined(__ANDROID__)
-        if(!p)log_mappings_in(base,size);
+        if(!p)log_mappings_in(CATHERINE_GX(base),size);
         fflush(stderr);_exit(2);  // exit() ran destructors under live Android render threads (abort on a destroyed mutex)
 #endif
         exit(2);}
@@ -795,6 +811,9 @@ int catherine_guest_main(void) {
     trace_boot=getenv("CATHERINE_TRACE_BOOT")!=NULL || getenv("CATHERINE_TEST_CONFIRM")!=NULL;g_fnprof=trace_boot;const char *lookup_cache_mode=getenv("CATHERINE_GUEST_LOOKUP_CACHE");guest_lookup_cache_enabled=!(lookup_cache_mode && strcmp(lookup_cache_mode,"0")==0);setvbuf(stdout,NULL,_IONBF,0);
 #ifdef _WIN32
     SetUnhandledExceptionFilter(fault);
+#endif
+#ifndef _WIN32
+    select_guest_window();
 #endif
     load("assets/main.image",MOD_MAIN_BASE,MOD_MAIN_SIZE);load("assets/subsdk0.image",MOD_SUBSDK0_BASE,MOD_SUBSDK0_SIZE);load("assets/subsdk1.image",MOD_SUBSDK1_BASE,MOD_SUBSDK1_SIZE);load("assets/sdk.image",MOD_SDK_BASE,MOD_SDK_SIZE);void *stack=VirtualAlloc((void *)0x3000000000ull,1ull<<30,MEM_RESERVE,PAGE_NOACCESS);if(stack && !VirtualAlloc(stack,0x100000,MEM_COMMIT,PAGE_READWRITE))return 2;void *tls=VirtualAlloc((void *)0x3100000000ull,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);if(!stack||!tls)return 2;*(uint64_t *)((char *)tls+0x1f8)=(uintptr_t)tls+0x200;
 #ifdef CATHERINE_HIGH_REFRESH_BUILD

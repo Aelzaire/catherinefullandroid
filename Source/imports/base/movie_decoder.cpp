@@ -37,6 +37,12 @@ extern "C" {
 
 #include "movie_decoder.h"
 #include "guest-timing/include/movie_interpolation.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 #ifdef _WIN32
 using Microsoft::WRL::ComPtr;
@@ -707,7 +713,7 @@ void catherine_movie_interpolation_display(uint64_t memory, uint32_t width, uint
     if (!memory || target <= kNativeMovieRate || target > 240 || !catherine_interpolation_worker_available() ||
         width < 2 || height < 2 || width > 1920 || height > 1088 || stride != width * 4) return;
 
-    const auto* pixels = reinterpret_cast<const uint8_t*>(memory);
+    const auto* pixels = static_cast<const uint8_t*>(CATHERINE_GPTR(memory));
     auto& state = movie_interpolation();
     std::lock_guard lock(state.mutex);
     uint64_t generation = 0;

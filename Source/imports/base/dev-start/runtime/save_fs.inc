@@ -32,6 +32,12 @@ void catherine_linux_freeze_saves(void) {
 #include "dev_save.inc"
 #else
 #include "C:/catherine/recomp/Source/platform/dev_save_linux.inc"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #endif
 
 static unsigned save_result(DWORD error) {
@@ -115,7 +121,7 @@ static int save_path(const uint32_t *message, unsigned descriptor, char path[256
     uint64_t address = d[1] | ((uint64_t)((d[0] >> 12) & 15) << 32) |
                        ((uint64_t)((d[0] >> 6) & 7) << 36);
     size_t capacity = d[0] >> 16;
-    const char *name = (const char *)(uintptr_t)address;
+    const char *name = (const char *)CATHERINE_GPTR(address);
     if (!name || capacity < 2 || name[0] != '/') return 0;
     static const char guest_name[] = "/system_dat";
     if (capacity < sizeof guest_name || memcmp(name, guest_name, sizeof guest_name)) return 0;
@@ -191,7 +197,7 @@ static unsigned save_file_cmd(unsigned slot, unsigned command, const uint32_t *m
     if (!SetFilePointerEx(file, offset, NULL, FILE_BEGIN)) return save_result(GetLastError());
     if (!length) return 0;
     DWORD transferred = 0;
-    void *buffer = (void *)(uintptr_t)address;
+    void *buffer = (void *)CATHERINE_GPTR(address);
     if (write) {
         if (!WriteFile(file, buffer, (DWORD)length, &transferred, NULL)) return save_result(GetLastError());
         if (transferred != length) return FS_IO_ERROR;

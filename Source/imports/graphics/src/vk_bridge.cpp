@@ -64,7 +64,7 @@ void load_instance(VkInstance inst) {
     host_enum_phys = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(host_gipa(inst, "vkEnumeratePhysicalDevices"));
 }
 
-std::string guest_str(uint64_t p) { return p ? std::string(reinterpret_cast<const char*>(p)) : std::string(); }
+std::string guest_str(uint64_t p) { return p ? std::string(static_cast<const char*>(CATHERINE_GPTR(p))) : std::string(); }
 
 // Guest-callable address for a command we bridge, or 0.
 uint64_t proc_address(const std::string& name, bool host_has) {

@@ -10,7 +10,7 @@ struct Streams84 { VertexStream v[32]; };
 void BindVertexAttribState(CPU& c) {
     uint32_t n = std::min<uint32_t>(uint32_t(c.x[1]), 32);
     thread_local bridge84::Cache<4 * 32, Attribs84> cache;
-    const Attribs84 a = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(c.x[2]), 4 * n, [&] {
+    const Attribs84 a = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(c.x[2])), 4 * n, [&] {
         Attribs84 v;
         std::memset(&v, 0, sizeof v);
         uint64_t tmp = scratch(c, 16);
@@ -49,7 +49,7 @@ void BindVertexAttribState(CPU& c) {
 void BindVertexStreamState(CPU& c) {
     uint32_t n = std::min<uint32_t>(uint32_t(c.x[1]), 32);
     thread_local bridge84::Cache<8 * 32, Streams84> cache;
-    const Streams84 s = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(c.x[2]), 8 * n, [&] {
+    const Streams84 s = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(c.x[2])), 8 * n, [&] {
         Streams84 v;
         std::memset(&v, 0, sizeof v);
         for (uint32_t k = 0; k < n; k++) {
@@ -67,7 +67,7 @@ void BindVertexStreamState(CPU& c) {
 void BindBlendState(CPU& c) {
     uint64_t state = c.x[1];
     thread_local bridge84::Cache<8, BlendTarget> cache;
-    const BlendTarget b = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(state), 8, [&] {
+    const BlendTarget b = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(state)), 8, [&] {
         uint64_t tmp = scratch(c, 16);
         BlendTarget b;
         std::memset(&b, 0, sizeof b);
@@ -87,7 +87,7 @@ void BindBlendState(CPU& c) {
 void BindColorState(CPU& c) {
     uint64_t state = c.x[1];
     thread_local bridge84::Cache<4, ColorStateInfo> cache;
-    const ColorStateInfo s = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(state), 4, [&] {
+    const ColorStateInfo s = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(state)), 4, [&] {
         ColorStateInfo s;
         std::memset(&s, 0, sizeof s);
         for (uint32_t k = 0; k < 8; k++) s.blend_enable[k] = uint8_t(native_state_get(c,7, {state, k}) & 1);
@@ -103,7 +103,7 @@ void BindColorState(CPU& c) {
 void BindChannelMaskState(CPU& c) {
     uint64_t state = c.x[1];
     thread_local bridge84::Cache<4, ChannelMaskInfo> cache;
-    const ChannelMaskInfo s = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(state), 4, [&] {
+    const ChannelMaskInfo s = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(state)), 4, [&] {
         uint64_t tmp = scratch(c, 16);
         ChannelMaskInfo s;
         std::memset(&s, 0, sizeof s);
@@ -124,7 +124,7 @@ void BindChannelMaskState(CPU& c) {
 void BindDepthStencilState(CPU& c) {
     uint64_t state = c.x[1];
     thread_local bridge84::Cache<8, DepthStencilInfo> cache;
-    const DepthStencilInfo s = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(state), 8, [&] {
+    const DepthStencilInfo s = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(state)), 8, [&] {
         uint64_t tmp = scratch(c, 16);
         DepthStencilInfo s;
         std::memset(&s, 0, sizeof s);
@@ -148,7 +148,7 @@ void BindDepthStencilState(CPU& c) {
 void BindPolygonState(CPU& c) {
     uint64_t state = c.x[1];
     thread_local bridge84::Cache<4, PolygonInfo> cache;
-    const PolygonInfo s = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(state), 4, [&] {
+    const PolygonInfo s = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(state)), 4, [&] {
         PolygonInfo s;
         std::memset(&s, 0, sizeof s);
         s.cull = uint32_t(native_state_get(c,17, {state}));
@@ -170,7 +170,7 @@ void BindMultisampleState(CPU& c) {
     Cmd cmd{Cmd::BindMultisampleState};
     if (state) {
         thread_local bridge84::Cache<24, uint32_t> cache;
-        cmd.n = bridge84::cached(cache, reinterpret_cast<const uint8_t*>(state), 24, [&]() -> uint32_t {
+        cmd.n = bridge84::cached(cache, static_cast<const uint8_t*>(CATHERINE_GPTR(state)), 24, [&]() -> uint32_t {
             uint64_t fn = real_proc(c, "nvnMultisampleStateGetAlphaToCoverageEnable");
             return fn ? uint32_t(native_state_get_at(c,21,fn,{state}) & 1) : 0u;
         }, 7);

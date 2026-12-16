@@ -1,6 +1,13 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -13,7 +20,7 @@ extern "C"
 int catherine_read_mapped_guest(const void *, void *, size_t) __attribute__((weak));
 #endif
 
-// Read our address space without crashing if a guest pointer is stale.
+// Read our address space without crashing if a guest pointer is stale. The address is a guest address.
 static inline int catherine_host_read(const void *address, void *out, size_t size) {
     if (!size) return 1;
 #ifdef _WIN32
@@ -23,7 +30,7 @@ static inline int catherine_host_read(const void *address, void *out, size_t siz
 #else
     if (catherine_read_mapped_guest && catherine_read_mapped_guest(address, out, size)) return 1;
     struct iovec local = {out, size};
-    struct iovec remote = {(void *)address, size};
+    struct iovec remote = {CATHERINE_GPTR(address), size};
     const long transferred = syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL);
     return transferred >= 0 && (size_t)transferred == size;
 #endif

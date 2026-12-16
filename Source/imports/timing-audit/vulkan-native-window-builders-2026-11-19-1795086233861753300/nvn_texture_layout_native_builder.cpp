@@ -29,7 +29,7 @@ FormatInfo format_info(uint32_t format) {
     static uint64_t sdk = 0x7005000000ull;
     FormatInfo f;
     if (!sdk || format >= kFormatCount) return f;
-    const uint32_t* e = reinterpret_cast<const uint32_t*>(sdk + kFormatTable + uint64_t(format) * 0x30);
+    const uint32_t* e = static_cast<const uint32_t*>(CATHERINE_GPTR(sdk + kFormatTable + uint64_t(format) * 0x30));
     uint32_t bw = e[2] & 0xFF, bh = (e[2] >> 8) & 0xFF, bytes = e[4] & 0xFF;
     if (bw && bh && bytes) f = {bw, bh, bytes};
     return f;

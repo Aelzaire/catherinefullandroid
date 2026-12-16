@@ -3020,7 +3020,7 @@ L_7000197178:;
         if (catherine_boss_camera_sample(&catherine_boss_camera_presentation_context, &key,
                 catherine_camera_render_clock(), catherine_high_refresh_active(),
                 LD8(0x7000d06360ull)&1u, LD32(x19+0x10ull), unit*5.f, row)) {
-            memcpy(boss_sampled_eye, (const void *)(uintptr_t)(x19+0x350ull), sizeof boss_sampled_eye);
+            memcpy(boss_sampled_eye, (const void *)CATHERINE_GPTR((x19+0x350ull)), sizeof boss_sampled_eye);
             for (unsigned i=0; i<3; ++i) { boss_sampled_eye[4+i]=row[i]; boss_sampled_target[i]=row[3+i]; }
             boss_presentation_ready = 1;
         }

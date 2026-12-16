@@ -5,10 +5,10 @@ struct BuilderOutputShadow{
  alignas(16) uint8_t builder_bytes[104],output_bytes[16],joined[120];
  uint64_t builder=0,output=0,actual=0;size_t size=0;
  BuilderOutputShadow(uint64_t b,uint64_t o){
-   if(catherine::native_view::overlaps(b,104,o,16)){actual=std::min(b,o);size=size_t(std::max(b+104,o+16)-actual);std::memcpy(joined,reinterpret_cast<const void*>(actual),size);builder=uint64_t(joined)+(b-actual);output=uint64_t(joined)+(o-actual);}
-   else{std::memcpy(builder_bytes,reinterpret_cast<const void*>(b),104);std::memcpy(output_bytes,reinterpret_cast<const void*>(o),16);builder=uint64_t(builder_bytes);output=uint64_t(output_bytes);}
+   if(catherine::native_view::overlaps(b,104,o,16)){actual=std::min(b,o);size=size_t(std::max(b+104,o+16)-actual);std::memcpy(joined,CATHERINE_GPTR(actual),size);builder=uint64_t(joined)+(b-actual);output=uint64_t(joined)+(o-actual);}
+   else{std::memcpy(builder_bytes,CATHERINE_GPTR(b),104);std::memcpy(output_bytes,CATHERINE_GPTR(o),16);builder=uint64_t(builder_bytes);output=uint64_t(output_bytes);}
  }
- bool equal(uint64_t b,uint64_t o)const{return size?!std::memcmp(joined,reinterpret_cast<const void*>(actual),size):!std::memcmp(builder_bytes,reinterpret_cast<const void*>(b),104)&&!std::memcmp(output_bytes,reinterpret_cast<const void*>(o),16);}
+ bool equal(uint64_t b,uint64_t o)const{return size?!std::memcmp(joined,CATHERINE_GPTR(actual),size):!std::memcmp(builder_bytes,CATHERINE_GPTR(b),104)&&!std::memcmp(output_bytes,CATHERINE_GPTR(o),16);}
 };
 }
 extern "C" int catherine_native_texture_builder_outputs(nx::CPU* cpu,unsigned kind,uint64_t address,uint64_t builder,uint64_t output,int compare,uint64_t* result){

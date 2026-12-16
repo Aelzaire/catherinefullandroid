@@ -42273,7 +42273,7 @@ void f_700032ab30(Cpu *c) {
         (native_address-native_cpu>=sizeof(*c)) &&
         (native_cpu-native_address>=8u)) {
         const uint64_t native_delta=(uint32_t)c->x[1];
-        const uint64_t native_old=__atomic_fetch_add((uint64_t*)(uintptr_t)native_address,native_delta,__ATOMIC_SEQ_CST);
+        const uint64_t native_old=__atomic_fetch_add((uint64_t*)CATHERINE_GPTR(native_address),native_delta,__ATOMIC_SEQ_CST);
         c->excl_addr=~0ull;c->excl_val=native_old;
         c->x[0]=native_old;c->x[8]=native_old;c->x[9]=native_delta;
         c->x[10]=native_old+native_delta;c->x[11]=0;

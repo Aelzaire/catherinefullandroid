@@ -33,6 +33,12 @@ static void movie_signal(MovieCondition *event) { pthread_cond_signal(event); }
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
 #include "catherine_refresh.h"
 #include "movie_interpolation.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #endif
 
 extern void guest_call_original(void *context, uint64_t address);
@@ -371,7 +377,7 @@ static int configure(Cpu *cpu, Movie *movie, uint64_t md) {
     CALL(cpu, 0x7004823ea0ull, md, GUEST_PTR("height"), GUEST_PTR(&height));
     CALL(cpu, 0x7004823ea0ull, md, GUEST_PTR("max-input-size"), GUEST_PTR(&capacity));
     CALL(cpu, 0x7004823fa0ull, md, GUEST_PTR("avcc"), GUEST_PTR(&avcc));
-    const uint8_t *data = avcc ? (const void *)(uintptr_t)CALL(cpu, 0x7004823b50ull, avcc) : NULL;
+    const uint8_t *data = avcc ? (const void *)CATHERINE_GPTR(CALL(cpu, 0x7004823b50ull, avcc)) : NULL;
     size_t size = avcc ? CALL(cpu, 0x7004823b70ull, avcc) : 0;
     if (!mime || strcmp(mime, "video/avc") || width < 2 || width > 4096 || height < 2 || height > 2304 ||
         ((width | height) & 1) || capacity > INPUT_LIMIT) return ST_UNSUPPORTED;
@@ -472,7 +478,7 @@ static int get_output(Cpu *cpu, Output *output, uint64_t buffer) {
     uint64_t data = CALL(cpu, 0x7004823b40ull, buffer);
     uint64_t capacity = CALL(cpu, 0x7004823b60ull, buffer);
     if (!data || capacity < output->frame.size) return ST_ERROR;
-    memcpy((void *)(uintptr_t)data, output->bytes, output->frame.size);
+    memcpy((void *)CATHERINE_GPTR(data), output->bytes, output->frame.size);
     CALL(cpu, 0x7004823b30ull, buffer, 0, output->frame.size);
     return ST_OK;
 }
@@ -484,7 +490,7 @@ static int decoder_call(Cpu *cpu, Movie *movie, uint64_t address) {
     switch (address) {
     case 0x7004820ed0ull: return configure(cpu, movie, a);
     case 0x7004820ef0ull:
-        if (a) memcpy(movie->events, (const void *)(uintptr_t)a, sizeof movie->events);
+        if (a) memcpy(movie->events, (const void *)CATHERINE_GPTR(a), sizeof movie->events);
         else memset(movie->events, 0, sizeof movie->events);
         return ST_OK;
     case 0x7004820fd0ull:
@@ -506,7 +512,7 @@ static int decoder_call(Cpu *cpu, Movie *movie, uint64_t address) {
     case 0x7004820f70ull:
         if (movie->configured) worker_call(movie, COMMAND_FLUSH);
         return movie->last_error ? ST_ERROR : ST_OK;
-    case 0x7004821050ull: return acquire_input(movie, (int *)(uintptr_t)a, (int *)(uintptr_t)b);
+    case 0x7004821050ull: return acquire_input(movie, (int *)CATHERINE_GPTR(a), (int *)CATHERINE_GPTR(b));
     case 0x7004821070ull:
         if (!b) return ST_NULL;
         if (index >= INPUT_COUNT || movie->input[index].state != SLOT_HELD) return ST_ERROR;
@@ -516,13 +522,13 @@ static int decoder_call(Cpu *cpu, Movie *movie, uint64_t address) {
         return ST_OK;
     case 0x7004820f90ull: return send_input(cpu, movie);
     case 0x7004820ff0ull:
-        return acquire_output(movie, (int *)(uintptr_t)a, (int64_t *)(uintptr_t)b,
-                              (uint32_t *)(uintptr_t)cpu->x[3], (int *)(uintptr_t)cpu->x[4]);
+        return acquire_output(movie, (int *)CATHERINE_GPTR(a), (int64_t *)CATHERINE_GPTR(b),
+                              (uint32_t *)CATHERINE_GPTR(cpu->x[3]), (int *)CATHERINE_GPTR(cpu->x[4]));
     case 0x7004821030ull: return output ? get_output(cpu, output, b) : ST_ERROR;
     case 0x7004821010ull:
         if (!a || !b) return ST_NULL;
-        *(int *)(uintptr_t)a = movie->configured ? (int)movie->format.size : 0;
-        *(int *)(uintptr_t)b = 1;
+        *(int *)CATHERINE_GPTR(a) = movie->configured ? (int)movie->format.size : 0;
+        *(int *)CATHERINE_GPTR(b) = 1;
         return ST_OK;
     case 0x7004820fb0ull:
         if (!output) return ST_ERROR;
@@ -591,7 +597,7 @@ int catherine_movie_guest_dispatch(Cpu *cpu) {
                     (unsigned)cpu->x[2], (unsigned)cpu->x[3], (unsigned)cpu->x[4]);
         }
         if (!object || cpu->x[1] != 1 || cpu->x[2] != 4 || cpu->x[3] != 1) return 0;
-        uint64_t *guest = (void *)(uintptr_t)object;
+        uint64_t *guest = (void *)CATHERINE_GPTR(object);
         guest[0] = GUEST_VPTR;
         guest[1] = GUEST_FAILURE;
         Movie *movie = calloc(1, sizeof *movie);
@@ -632,7 +638,7 @@ int catherine_movie_guest_dispatch(Cpu *cpu) {
     Movie **slot = &movies;
     while (*slot && (*slot)->object != object) slot = &(*slot)->next;
     Movie *movie = *slot;
-    uint64_t *guest = (void *)(uintptr_t)object;
+    uint64_t *guest = (void *)CATHERINE_GPTR(object);
     if (!movie && (guest[0] != GUEST_VPTR || guest[1] != GUEST_FAILURE)) {
         movie_unlock(&movies_lock);
         return 0;

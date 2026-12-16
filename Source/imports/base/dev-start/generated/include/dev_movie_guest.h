@@ -1,6 +1,12 @@
 #pragma once
 #include "../../../../../platform/host_clock.h"
 #include "dev_loader_native.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 void f_700009da10(Cpu *);
 void f_700009dad0(Cpu *);
@@ -19,7 +25,7 @@ static void dev_standalone_enqueue(Cpu *cpu, uint32_t target)
     Cpu call = *cpu;
     const uint64_t args = (call.sp - 0x40) & ~15ull;
     call.sp = args;
-    memset((void *)(uintptr_t)args, 0, 0x18);
+    memset((void *)CATHERINE_GPTR(args), 0, 0x18);
     call.x[0] = args;
     f_700009da10(&call);
     const int event = target >= 100000000;

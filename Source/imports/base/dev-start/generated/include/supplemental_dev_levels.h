@@ -14,6 +14,12 @@ void f_7000224390(Cpu *);
 void f_70002f2ce0(Cpu *);
 extern int catherine_multiplayer_available(void);
 #include "../../../../../platform/host_clock.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 /* All state belongs to the guest scheduler thread. Native root 16 calls the
    selector callback on the same thread once its arcade resources are ready. */
@@ -98,7 +104,7 @@ static void catherine_dev_optional_apply(Cpu *c,uint64_t config,uint32_t id) {
     const int pair = catherine_dev_optional_pair(id);
     const uint32_t floor = id % 100;
     c->sp = record;
-    memset((void *)(uintptr_t)record,0,40);
+    memset((void *)CATHERINE_GPTR(record),0,40);
     ST32(record,1); ST32(record+4,floor);
     ST32(record+8,0); ST32(record+12,pair ? 1 : (uint32_t)-1);
     ST32(record+16,root == 19 ? 3 : 1);
@@ -146,8 +152,8 @@ uint32_t catherine_dev_optional_vm_branch(uint64_t vm,uint32_t *destination) {
     char name[12];
     snprintf(name,sizeof name,extra ? "nxra_%02u" : "rap_%02u",floor);
     const size_t length = strlen(name)+1;
-    if (memcmp((const void *)(uintptr_t)vm,name,length) ||
-        memcmp((const void *)(uintptr_t)procedure,name,length)) return UINT32_MAX;
+    if (memcmp((const void *)CATHERINE_GPTR(vm),name,length) ||
+        memcmp((const void *)CATHERINE_GPTR(procedure),name,length)) return UINT32_MAX;
     const uint32_t entry = LD32(procedure+24);
     const uint64_t code = LD64(vm+0x1f0);
     if (code!=flow+LD32(flow+0x4c) || entry+27>=LD32(flow+0x48)) return UINT32_MAX;

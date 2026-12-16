@@ -1300,10 +1300,10 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
 
 namespace { catherine::tutorial::TutorialAudio tutorial_audio; }
 extern "C" void catherine_tutorial_audio_header(uint64_t decoder,uint64_t a,unsigned na,uint64_t b,unsigned nb) {
-    tutorial_audio.header(decoder,reinterpret_cast<const void*>(a),na,reinterpret_cast<const void*>(b),nb);
+    tutorial_audio.header(decoder,CATHERINE_GPTR(a),na,CATHERINE_GPTR(b),nb);
 }
 extern "C" unsigned catherine_tutorial_audio_pcm(uint64_t decoder,uint64_t planes,unsigned frames) {
-    return tutorial_audio.pcm(decoder,reinterpret_cast<const void*>(planes),frames);
+    return tutorial_audio.pcm(decoder,CATHERINE_GPTR(planes),frames);
 }
 extern "C" uint64_t catherine_tutorial_message(uint64_t raw) {
     const auto* source=reinterpret_cast<const uint16_t*>(raw);

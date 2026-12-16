@@ -55,6 +55,12 @@ void catherine_publish_puzzle_visual_actor(void) {
 }
 #if defined(__ANDROID__)
 #include <stdio.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 /* Rapunzel (the Stray Sheep arcade game) runs its floors as script programs named rap_NN / nxra_NN, held by the
    current script VM (handle at 0x7000d01060, VM at handle+16; see supplemental_dev_levels.h). Its climber is not
    Vincent's puzzle rig: the 60 FPS renderer blended the climber's model transform between the game's 30 Hz ticks
@@ -66,9 +72,9 @@ static int catherine_rapunzel_active(void) {
  if(keep_smooth<0){const char* v=getenv("CATHERINE_RAPUNZEL_SMOOTH");keep_smooth=v&&v[0]=='1';}
  if(keep_smooth)return 0;
  uint64_t handle=0,vm=0;char name[6]={0};
- memcpy(&handle,(const void*)(uintptr_t)0x7000d01060ull,8);
- if(handle)memcpy(&vm,(const void*)(uintptr_t)(handle+16),8);
- if(vm)memcpy(name,(const void*)(uintptr_t)vm,5);
+ memcpy(&handle,(const void*)CATHERINE_GPTR(0x7000d01060ull),8);
+ if(handle)memcpy(&vm,(const void*)CATHERINE_GPTR((handle+16)),8);
+ if(vm)memcpy(name,(const void*)CATHERINE_GPTR(vm),5);
  const int active=vm&&(!memcmp(name,"rap_",4)||!memcmp(name,"nxra_",5));
  static int logged=-1;
  if(active!=logged){logged=active;fprintf(stderr,"Rapunzel floor %s: character interpolation %s\n",active?"detected":"left",active?"off":"on");}

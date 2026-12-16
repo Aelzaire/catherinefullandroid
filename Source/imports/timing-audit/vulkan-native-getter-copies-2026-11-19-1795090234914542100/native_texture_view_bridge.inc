@@ -18,17 +18,17 @@ struct ViewGetterShadow {
     ViewGetterShadow(uint64_t source,uint64_t output){
         if(catherine::native_view::overlaps(source,28,output,16)){
             actual=std::min(source,output);joined_size=size_t(std::max(source+28,output+16)-actual);
-            std::memcpy(joined,reinterpret_cast<const void*>(actual),joined_size);
+            std::memcpy(joined,CATHERINE_GPTR(actual),joined_size);
             view=uint64_t(joined)+(source-actual);scratch=uint64_t(joined)+(output-actual);
         }else{
-            std::memcpy(view_bytes,reinterpret_cast<const void*>(source),28);
-            std::memcpy(scratch_bytes,reinterpret_cast<const void*>(output),16);
+            std::memcpy(view_bytes,CATHERINE_GPTR(source),28);
+            std::memcpy(scratch_bytes,CATHERINE_GPTR(output),16);
             view=uint64_t(view_bytes);scratch=uint64_t(scratch_bytes);
         }
     }
     bool equal(uint64_t output)const{
-        return joined_size?!std::memcmp(joined,reinterpret_cast<const void*>(actual),joined_size)
-                          :!std::memcmp(scratch_bytes,reinterpret_cast<const void*>(output),16);
+        return joined_size?!std::memcmp(joined,CATHERINE_GPTR(actual),joined_size)
+                          :!std::memcmp(scratch_bytes,CATHERINE_GPTR(output),16);
     }
 };
 void view_arguments(GuestCpu& guest,uint32_t kind,uint64_t view,uint64_t tmp){

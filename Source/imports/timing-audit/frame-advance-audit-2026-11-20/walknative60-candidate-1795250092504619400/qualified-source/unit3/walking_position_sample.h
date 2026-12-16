@@ -3,6 +3,12 @@
 #include "timing_clock.h"
 #include <math.h>
 #include <string.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 uint64_t catherine_camera_render_clock(void);
 uint64_t catherine_announcement_frame_clock(void);
 typedef struct CatherineWalkingHistory {
@@ -90,7 +96,7 @@ static void catherine_walking_model_input(CatherineWalkingSample *sample,Cpu *c)
         memcpy(history->previous,sample->authoritative,sizeof sample->authoritative);memcpy(history->current,sample->authoritative,sizeof sample->authoritative);
         memcpy(sample->displayed,sample->authoritative,sizeof sample->authoritative);history->model=c->x[0];history->model_valid=0;
     }
-    memcpy(sample->descriptor,(const void *)(uintptr_t)c->x[1],sizeof sample->descriptor);
+    memcpy(sample->descriptor,(const void *)CATHERINE_GPTR(c->x[1]),sizeof sample->descriptor);
     for(unsigned i=0;i<3;i++)memcpy(sample->descriptor+0x10+4*i,&sample->displayed[i],4);
     c->x[1]=(uint64_t)(uintptr_t)sample->descriptor;
     sample->resolved_model=c->x[0];sample->prepared=1;

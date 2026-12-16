@@ -88,14 +88,15 @@ ViewInfo read_view(CPU& c, uint64_t view) {
 }
 
 uint64_t pool_host(const MemoryPool& pool, uint64_t offset) {
-    if (pool.memory) return pool.memory + offset;
+    // Pool memory is a guest address; return where it lives on the host (guest window, catherine_guest_window.h).
+    if (pool.memory) return CATHERINE_GX(pool.memory + offset);
     std::lock_guard lk(objects_lock());
     auto it = pool.mappings.upper_bound(offset);
     if (it == pool.mappings.begin()) return 0;
     --it;
     if (offset - it->first >= it->second.size) return 0;
     auto* phys = dynamic_cast<MemoryPool*>(objects().count(it->second.physical) ? objects()[it->second.physical].get() : nullptr);
-    return phys && phys->memory ? phys->memory + it->second.physical_offset + (offset - it->first) : 0;
+    return phys && phys->memory ? CATHERINE_GX(phys->memory + it->second.physical_offset + (offset - it->first)) : 0;
 }
 
 namespace {
@@ -549,7 +550,7 @@ void write_texels(CPU& c, uint64_t row_stride, uint64_t image_stride) {
     for (uint32_t z = 0; z < w.d; z++)
         for (uint64_t r = 0; r < rows; r++)
             std::memcpy(w.data.data() + (z * rows + r) * row,
-                        reinterpret_cast<const void*>(data + z * image_stride + r * row_stride), row);
+                        CATHERINE_GPTR(data + z * image_stride + r * row_stride), row);
     static std::map<uint64_t, uint64_t> counts;
     std::lock_guard lk(objects_lock());
     uint64_t n = ++counts[c.x[0]];

@@ -5,6 +5,12 @@
 #include "recipe_flow_fingerprint.h"
 #include <stdint.h>
 #include <stdio.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 void f_70000779e0(Cpu *);
 void f_7000077a20(Cpu *);
 static inline int catherine_dev_puzzle_name(uint64_t p,const char *name){
@@ -34,7 +40,7 @@ static int catherine_dev_puzzle_restore(Cpu *c,uint64_t config){
  const uint64_t vm=(saved.sp-0x280ull)&~15ull;
  const uint64_t old_current=LD64(0x7003195c88ull);
  /* A private native argument frame; no bytecode is dispatched or resources made. */
- memset((void*)(uintptr_t)vm,0,0x250);
+ memset((void*)CATHERINE_GPTR(vm),0,0x250);
  ST32(vm+0x1c,1);ST64(vm+0x50,profile->time);ST64(0x7003195c88ull,vm);
  c->sp=vm-0x20;f_70000779e0(c);f_7000077a20(c);
  const int valid=(uint32_t)c->x[0]==1&&LD64(vm+0x1c8)==profile->time&&LD32(config+0x9b64)==profile->time;

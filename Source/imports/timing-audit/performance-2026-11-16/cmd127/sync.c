@@ -24,6 +24,12 @@ typedef struct Waiter {
 #endif
 } Waiter;
 #include <immintrin.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #ifdef _WIN32
 /* cmd99: wake a registered waiter (under `lock`): SetEvent only when it is (about to be) blocked in the kernel. */
 static void wake_waiter(Waiter *w) {
@@ -149,11 +155,11 @@ static uint32_t sleep_waiter(Waiter *w, int64_t ns) {
 static void unlock_guest(uint64_t address) {
     Waiter *selected=NULL;unsigned count=0;
     for(Waiter *w=waiters;w;w=w->next) if(w->kind==1 && w->address==address && !w->woken){selected=w;count++;}
-    InterlockedExchange((volatile LONG *)(uintptr_t)address, selected?selected->handle|(count>1?0x40000000u:0):0);
+    InterlockedExchange((volatile LONG *)CATHERINE_GPTR(address), selected?selected->handle|(count>1?0x40000000u:0):0);
     if(selected) wake_waiter(selected);
 }
 static void lock_guest(uint64_t address, uint32_t handle) {
-    volatile LONG *word = (volatile LONG *)(uintptr_t)address;
+    volatile LONG *word = (volatile LONG *)CATHERINE_GPTR(address);
     for (;;) {
         LONG current = InterlockedCompareExchange(word, handle, 0);
         if (!current || ((uint32_t)current & 0x3fffffff) == handle) return;
@@ -174,9 +180,9 @@ enum { ADDRESS_WAITER = 3 };
 
 static int address_can_wait(uint64_t address, uint32_t type, uint64_t value) {
     if (type == 3)
-        return __atomic_load_n((volatile uint64_t *)(uintptr_t)address, __ATOMIC_SEQ_CST) == value;
+        return __atomic_load_n((volatile uint64_t *)CATHERINE_GPTR(address), __ATOMIC_SEQ_CST) == value;
 
-    volatile LONG *word = (volatile LONG *)(uintptr_t)address;
+    volatile LONG *word = (volatile LONG *)CATHERINE_GPTR(address);
     const LONG wanted = (LONG)value;
     LONG current = __atomic_load_n(word, __ATOMIC_SEQ_CST);
     if (type == 2) return current == wanted;
@@ -236,7 +242,7 @@ static uint32_t signal_address(uint64_t address, uint32_t type, LONG value, int3
                 if (count <= 0 || count >= waiting) --updated;
             }
         }
-        volatile LONG *word = (volatile LONG *)(uintptr_t)address;
+        volatile LONG *word = (volatile LONG *)CATHERINE_GPTR(address);
         const LONG previous = updated == (uint32_t)value
             ? __atomic_load_n(word, __ATOMIC_SEQ_CST)
             : InterlockedCompareExchange(word, (LONG)updated, value);
@@ -264,11 +270,11 @@ int sync_svc(Cpu *c,uint32_t svc,uint32_t handle) {
 #ifdef _WIN32
         prepare_wait_event(&w);
 #endif
-        w.next=waiters;waiters=&w;InterlockedExchange((volatile LONG *)(uintptr_t)condition,1);
+        w.next=waiters;waiters=&w;InterlockedExchange((volatile LONG *)CATHERINE_GPTR(condition),1);
         unlock_guest(mutex);uint32_t result=sleep_waiter(&w,(int64_t)c->x[3]);lock_guest(mutex,handle);ReleaseSRWLockExclusive(&lock);c->x[0]=result;return 1;}
     if(svc==0x1d){uint64_t address=c->x[0];int count=(int32_t)c->x[1];unsigned signaled=0;int remaining=0;
         AcquireSRWLockExclusive(&lock);for(Waiter *w=waiters;w;w=w->next)if(w->kind==2&&w->address==address&&!w->woken&&(count<=0||signaled<(unsigned)count)){wake_waiter(w);signaled++;}
         for(Waiter *w=waiters;w;w=w->next)remaining|=w->kind==2&&w->address==address&&!w->woken;
-        InterlockedExchange((volatile LONG *)(uintptr_t)address,remaining);ReleaseSRWLockExclusive(&lock);c->x[0]=0;return 1;}
+        InterlockedExchange((volatile LONG *)CATHERINE_GPTR(address),remaining);ReleaseSRWLockExclusive(&lock);c->x[0]=0;return 1;}
     return 0;
 }

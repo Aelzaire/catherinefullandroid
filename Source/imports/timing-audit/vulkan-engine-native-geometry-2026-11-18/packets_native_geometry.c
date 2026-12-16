@@ -13,6 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cpu.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 void f_70002fc1d0(Cpu *c);
 void catherine_engine_indexed_packet(Cpu *c);  // draw
@@ -182,9 +188,9 @@ void catherine_packets90(Cpu *c) {
         c->sp = sp;
         call_packet(c, fn, direct);
         const uint64_t next = LD64(sp + 0x10);
-        if (census == 2) dump_packet(fn, (const uint8_t *)(uintptr_t)at, next - at);
+        if (census == 2) dump_packet(fn, (const uint8_t *)CATHERINE_GPTR(at), next - at);
         if (census == 1 && !g_census_done) {
-            census_packet(fn, (const uint8_t *)(uintptr_t)at, next - at);
+            census_packet(fn, (const uint8_t *)CATHERINE_GPTR(at), next - at);
             if (g_packets >= 3000000) g_census_done = 1, census_dump();
         }
         fn = LD64(next);

@@ -3,6 +3,12 @@
 #include "cpu.h"
 #include <stdio.h>
 #include <stdlib.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 
 extern uint64_t host_audio_played_samples(void);
 
@@ -21,7 +27,7 @@ static int catherine_skip_puzzle_preview(Cpu *c) {
     if (!skip || strcmp(skip, "1") != 0) return 0;
 
     // This call site accepts an empty movie handle when the preview is unavailable.
-    uint64_t *result = (uint64_t *)(uintptr_t)c->x[8];
+    uint64_t *result = (uint64_t *)CATHERINE_GPTR(c->x[8]);
     result[0] = result[1] = 0;
     fprintf(stderr, "Puzzle preview mov%03u.usm skipped while video decoding is unavailable\n",
             (unsigned)c->x[1]);

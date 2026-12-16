@@ -1,13 +1,19 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 namespace catherine::native_packed {
 inline constexpr unsigned count=22;
 inline constexpr uint64_t addresses[]={0x7005426370ull,0x7005426390ull,0x70054263d0ull,0x70054263e0ull,0x7005426110ull,0x7005426120ull,0x7005426160ull,0x70054262f0ull,0x7005426300ull,0x7005426310ull,0x7005426220ull,0x7005426520ull,0x7005426530ull,0x7005426540ull,0x7005426550ull,0x7005426560ull,0x7005426580ull,0x7005426660ull,0x7005426670ull,0x7005426680ull,0x7005426690ull,0x7005426760ull};
 struct Meta{unsigned bytes,argc,start,outputs,stride;};
 inline constexpr Meta meta[]={{4,3,1,2,8},{4,1,0,0,0},{8,1,0,0,0},{8,1,0,0,0},{8,1,0,0,0},{8,5,1,4,4},{8,3,1,2,4},{4,2,0,0,0},{4,1,0,0,0},{4,1,0,0,0},{4,6,2,4,4},{8,1,0,0,0},{8,1,0,0,0},{8,1,0,0,0},{8,1,0,0,0},{8,2,0,0,0},{8,5,2,3,4},{4,1,0,0,0},{4,1,0,0,0},{4,1,0,0,0},{4,1,0,0,0},{24,1,0,0,0}};
-template<class T>T load(uint64_t p){T v;std::memcpy(&v,reinterpret_cast<const void*>(p),sizeof v);return v;}
-template<class T>void store(uint64_t p,T v){std::memcpy(reinterpret_cast<void*>(p),&v,sizeof v);}
+template<class T>T load(uint64_t p){T v;std::memcpy(&v,CATHERINE_GPTR(p),sizeof v);return v;}
+template<class T>void store(uint64_t p,T v){std::memcpy(CATHERINE_GPTR(p),&v,sizeof v);}
 template<class Guest>void execute(Guest& c,unsigned kind){
  const uint64_t s=c.x[0];uint32_t word;
  switch(kind){

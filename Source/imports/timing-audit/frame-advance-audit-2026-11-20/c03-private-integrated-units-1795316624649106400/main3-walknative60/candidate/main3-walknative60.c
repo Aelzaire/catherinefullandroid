@@ -4084,7 +4084,7 @@ L_7000089b74:;
     { uint64_t ea = x19 + 0x5b8ull; uint64_t v = LD32(ea); x8 = (uint64_t)(v); }
     x9 = (uint32_t)(0x48ull);
     { uint64_t ea = x19 + 0x468ull; ST64(ea, x0); }
-    catherine_c03_resource_loaded(x19, x0, (const char*)(uintptr_t)(sp_+0x100ull), LD32(x19+0x5a0ull), LD32(x19+0x5a4ull), LD32(x19+0x5a8ull));
+    catherine_c03_resource_loaded(x19, x0, (const char*)CATHERINE_GPTR((sp_+0x100ull)), LD32(x19+0x5a0ull), LD32(x19+0x5a4ull), LD32(x19+0x5a8ull));
     c->x[1] = (uint64_t)(sp_ + 0x0ull);
     x0 = (uint64_t)(0ull | x19);
     x8 = (uint32_t)((uint32_t)x8 | (uint32_t)x9);

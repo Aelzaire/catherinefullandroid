@@ -9,6 +9,23 @@
 #include <sys/prctl.h>
 #include <ucontext.h>
 #include "heap_watch_linux.inc"
+#include "guest-timing/include/catherine_guest_window.h"
+
+#if defined(__ANDROID__)
+// See catherine_guest_window.h. 0 unless the guest window had to move (or CATHERINE_FORCE_RELOCATE=1).
+uint64_t catherine_guest_window_delta __attribute__((visibility("hidden")));
+static uintptr_t guest_window_host;  // host address of the moved window (0: not moved)
+// Guest address -> host address, and back for addresses inside the moved window.
+static inline void *guest_to_host(const void *address) { return CATHERINE_GPTR((uintptr_t)address); }
+static inline void *host_to_guest(void *address) {
+    const uintptr_t a = (uintptr_t)address;
+    if (guest_window_host && a - guest_window_host < CATHERINE_GW_SIZE) return (void *)(a - catherine_guest_window_delta);
+    return address;
+}
+#else
+static inline void *guest_to_host(const void *address) { return (void *)address; }
+static inline void *host_to_guest(void *address) { return address; }
+#endif
 
 // The guest runtime owns the fixed mappings below the 39-bit address limit.
 // Keep the read lock through the copy so decommit and protection changes
@@ -48,7 +65,7 @@ int catherine_read_mapped_guest(const void *address, void *out, size_t size) {
             return 0;
         }
     }
-    memmove(out, address, size);
+    memmove(out, guest_to_host(address), size);
     pthread_rwlock_unlock(&guest_mapping_lock);
     return 1;
 }
@@ -66,6 +83,8 @@ size_t VirtualQuery(const void *address, MEMORY_BASIC_INFORMATION *info, size_t 
     if (capacity < sizeof(*info)) return 0;
     FILE *maps = fopen("/proc/self/maps", "r");
     if (!maps) return 0;
+    const void *guest_address = address;
+    address = guest_to_host(address);
     uintptr_t ptr = (uintptr_t)address, previous = 0, first, last;
     char line[512], permissions[5];
     *info = (MEMORY_BASIC_INFORMATION){ .RegionSize = SIZE_MAX };
@@ -91,6 +110,16 @@ size_t VirtualQuery(const void *address, MEMORY_BASIC_INFORMATION *info, size_t 
         info->RegionSize = SIZE_MAX - previous;
     }
     fclose(maps);
+#if defined(__ANDROID__)
+    // Report a moved window in guest addresses, clipped to the window.
+    if (guest_window_host && (uintptr_t)address != (uintptr_t)guest_address) {
+        uintptr_t base = (uintptr_t)info->BaseAddress, end = info->RegionSize == SIZE_MAX ? UINTPTR_MAX : base + info->RegionSize;
+        if (base < guest_window_host) base = guest_window_host;
+        if (end > guest_window_host + CATHERINE_GW_SIZE) end = guest_window_host + CATHERINE_GW_SIZE;
+        info->BaseAddress = host_to_guest((void *)base);
+        info->RegionSize = end - base;
+    }
+#endif
     return sizeof(*info);
 }
 
@@ -110,6 +139,36 @@ static const struct { uint64_t base, size; } guest_fixed_ranges[] = {
     {UINT64_C(0x1000000000), UINT64_C(4) << 30},     // guest heap (catherine_heap_watch.h)
 };
 static int guest_placeholder_held[sizeof guest_fixed_ranges / sizeof guest_fixed_ranges[0]];
+// Every other free gap in the guest window band (0x7000000000, 1 GiB) is held too, so no host mapping (thread
+// stacks, driver memory) lands there later. Host code hands some host pointers to guest code as addresses (e.g.
+// descriptors on its own stack); with the window moved, an address in the band would be translated by mistake.
+static struct { uint64_t base, size; } guest_band_guards[64];
+static int guest_band_guard_count;
+
+static void guard_guest_band(void) {
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return;
+    uint64_t cursor = CATHERINE_GW_BASE;
+    const uint64_t end = CATHERINE_GW_BASE + CATHERINE_GW_SIZE;
+    char line[512];
+    for (;;) {
+        unsigned long long first = 0, last = 0;
+        const int more = fgets(line, sizeof line, maps) != NULL;
+        if (more && (sscanf(line, "%llx-%llx", &first, &last) != 2 || last <= cursor)) continue;
+        const uint64_t gap_end = !more || first > end ? end : first;
+        if (gap_end > cursor && guest_band_guard_count < (int)(sizeof guest_band_guards / sizeof guest_band_guards[0])) {
+            void *got = mmap((void *)(uintptr_t)cursor, gap_end - cursor, PROT_NONE,
+                             MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+            if (got == (void *)(uintptr_t)cursor) {
+                guest_band_guards[guest_band_guard_count].base = cursor;
+                guest_band_guards[guest_band_guard_count++].size = gap_end - cursor;
+            } else if (got != MAP_FAILED) munmap(got, gap_end - cursor);
+        }
+        if (!more || last >= end) break;
+        if (last > cursor) cursor = last;
+    }
+    fclose(maps);
+}
 
 __attribute__((constructor)) static void hold_guest_fixed_ranges(void) {
     for (size_t i = 0; i < sizeof guest_fixed_ranges / sizeof guest_fixed_ranges[0]; ++i) {
@@ -123,15 +182,68 @@ __attribute__((constructor)) static void hold_guest_fixed_ranges(void) {
                     (unsigned long long)guest_fixed_ranges[i].base, (unsigned long long)guest_fixed_ranges[i].size);
         }
     }
+    guard_guest_band();
 }
 
 // Whether [address, address+size) lies in one of the placeholders above (MAP_FIXED may replace it).
 static int guest_placeholder_covers(const void *address, size_t size) {
     const uint64_t start = (uintptr_t)address, end = start + size;
+    if (guest_window_host && start >= guest_window_host && end <= guest_window_host + CATHERINE_GW_SIZE) return 1;
     for (size_t i = 0; i < sizeof guest_fixed_ranges / sizeof guest_fixed_ranges[0]; ++i)
         if (guest_placeholder_held[i] && start >= guest_fixed_ranges[i].base &&
             end <= guest_fixed_ranges[i].base + guest_fixed_ranges[i].size) return 1;
+    for (int i = 0; i < guest_band_guard_count; ++i)
+        if (!guest_window_host && start >= guest_band_guards[i].base &&
+            end <= guest_band_guards[i].base + guest_band_guards[i].size) return 1;
     return 0;
+}
+
+// Decide where the guest window (code images and everything the game maps near them) lives. Called once, before
+// the images load. When the four image placeholders are held and CATHERINE_FORCE_RELOCATE is not 1, nothing changes.
+// Otherwise reserve a free 1 GiB host range anywhere, and translate guest 0x7000000000-0x703fffffff into it.
+static void log_mappings_in(uint64_t base, uint64_t size);
+int catherine_guest_window_relocated(void) { return guest_window_host != 0; }
+static void select_guest_window(void) {
+    const char *force_setting = getenv("CATHERINE_FORCE_RELOCATE");
+    const int forced = force_setting && force_setting[0] == '1';
+    int images_free = 1;
+    for (size_t i = 0; i < 4; ++i) images_free &= guest_placeholder_held[i];
+    if (images_free && !forced) {
+        fprintf(stderr, "Guest window: game code at its usual address %#llx\n", CATHERINE_GW_BASE);
+        return;
+    }
+    if (!images_free) {
+        fprintf(stderr, "Guest window: the usual address %#llx is in use on this device:\n", CATHERINE_GW_BASE);
+        log_mappings_in(CATHERINE_GW_BASE, CATHERINE_GW_SIZE);
+    }
+    // 2 MiB aligned, and never overlapping the band it stands in for.
+    const size_t align = 2u << 20, span = CATHERINE_GW_SIZE + align;
+    uintptr_t window = 0;
+    for (int attempt = 0; attempt < 4 && !window; ++attempt) {
+        void *hint = attempt == 0 ? NULL : (void *)(uintptr_t)(UINT64_C(0x5800000000) + (uint64_t)attempt * (UINT64_C(4) << 30));
+        void *raw = mmap(hint, span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (raw == MAP_FAILED) continue;
+        const uintptr_t start = ((uintptr_t)raw + align - 1) & ~(uintptr_t)(align - 1);
+        if (start > (uintptr_t)raw) munmap(raw, start - (uintptr_t)raw);
+        const uintptr_t tail = (uintptr_t)raw + span - (start + CATHERINE_GW_SIZE);
+        if (tail) munmap((void *)(start + CATHERINE_GW_SIZE), tail);
+        if (start < CATHERINE_GW_BASE + CATHERINE_GW_SIZE && start + CATHERINE_GW_SIZE > CATHERINE_GW_BASE) {
+            munmap((void *)start, CATHERINE_GW_SIZE);  // Overlaps the band itself: try elsewhere.
+            continue;
+        }
+        window = start;
+    }
+    if (!window) {
+        fprintf(stderr, "Guest window: no free 1 GiB range to move the game code to\n");
+        return;  // The image load reports the failure as before.
+    }
+    // The placeholders and guards at the usual address stay, inaccessible: an access that missed translation
+    // crashes at once, and the crash log names its address.
+    for (size_t i = 0; i < 4; ++i) guest_placeholder_held[i] = 0;
+    guest_window_host = window;
+    __atomic_store_n(&catherine_guest_window_delta, (uint64_t)window - CATHERINE_GW_BASE, __ATOMIC_SEQ_CST);
+    fprintf(stderr, "Guest window: moved game code from %#llx to %#llx%s\n", CATHERINE_GW_BASE,
+            (unsigned long long)window, forced ? " (forced by CATHERINE_FORCE_RELOCATE)" : "");
 }
 
 // For a failed fixed load: which mappings sit in the range (catherine-log.txt).
@@ -148,10 +260,14 @@ static void log_mappings_in(uint64_t base, uint64_t size) {
 }
 #else
 static int guest_placeholder_covers(const void *address, size_t size) { (void)address; (void)size; return 0; }
+static void select_guest_window(void) {}
+int catherine_guest_window_relocated(void) { return 0; }
 static void log_mappings_in(uint64_t base, uint64_t size) { (void)base; (void)size; }
 #endif
 
-void *VirtualAlloc(void *address, size_t size, DWORD flags, DWORD protection) {
+// The Virtual* functions take and return guest addresses; a moved guest window is translated here.
+void *VirtualAlloc(void *guest_address, size_t size, DWORD flags, DWORD protection) {
+    void *address = guest_to_host(guest_address);
     if (flags & MEM_RESERVE) {
         int map_flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
         if (address) map_flags |= guest_placeholder_covers(address, size) ? MAP_FIXED : MAP_FIXED_NOREPLACE;
@@ -168,6 +284,7 @@ void *VirtualAlloc(void *address, size_t size, DWORD flags, DWORD protection) {
             errno = error;
             result = MAP_FAILED;
         }
+        if (result != MAP_FAILED) result = host_to_guest(result);
         if (result != MAP_FAILED && (flags & MEM_COMMIT) && protection != PAGE_NOACCESS)
             mark_readable_guest(result, size, 1);
         pthread_rwlock_unlock(&guest_mapping_lock);
@@ -175,14 +292,15 @@ void *VirtualAlloc(void *address, size_t size, DWORD flags, DWORD protection) {
     }
     pthread_rwlock_wrlock(&guest_mapping_lock);
     const int result = mprotect(address, size, native_protection(protection));
-    mark_readable_guest(address, size, !result && protection != PAGE_NOACCESS);
+    mark_readable_guest(guest_address, size, !result && protection != PAGE_NOACCESS);
     pthread_rwlock_unlock(&guest_mapping_lock);
-    return result == 0 ? address : NULL;
+    return result == 0 ? guest_address : NULL;
 }
 
-BOOL VirtualFree(void *address, size_t size, DWORD flags) {
+BOOL VirtualFree(void *guest_address, size_t size, DWORD flags) {
     // Only one-page guest TLS slots are released; other regions are decommitted.
     if (flags != MEM_RELEASE && flags != MEM_DECOMMIT) return FALSE;
+    void *address = guest_to_host(guest_address);
     pthread_rwlock_wrlock(&guest_mapping_lock);
     int result;
     if (flags == MEM_RELEASE) {
@@ -190,10 +308,10 @@ BOOL VirtualFree(void *address, size_t size, DWORD flags) {
         result = munmap(address, size);
     } else {
         result = mprotect(address, size, PROT_NONE);
-        mark_readable_guest(address, size, 0);
+        mark_readable_guest(guest_address, size, 0);
     }
     if (!result) {
-        mark_readable_guest(address, size, 0);
+        mark_readable_guest(guest_address, size, 0);
         if (flags == MEM_DECOMMIT) result = madvise(address, size, MADV_DONTNEED);
     }
     pthread_rwlock_unlock(&guest_mapping_lock);
@@ -206,7 +324,7 @@ BOOL VirtualProtect(void *address, size_t size, DWORD protection, DWORD *previou
     int result = -1;
     if (VirtualQuery(address, &info, sizeof(info))) {
         *previous = info.Protect;
-        result = mprotect(address, size, native_protection(protection));
+        result = mprotect(guest_to_host(address), size, native_protection(protection));
         mark_readable_guest(address, size, !result && protection != PAGE_NOACCESS);
     }
     pthread_rwlock_unlock(&guest_mapping_lock);

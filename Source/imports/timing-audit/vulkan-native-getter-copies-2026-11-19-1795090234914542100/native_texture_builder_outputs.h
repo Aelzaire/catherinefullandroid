@@ -1,10 +1,16 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 namespace catherine::native_builder_outputs {
 inline constexpr uint64_t addresses[]={0x70054277e0ull,0x7005427830ull};
-template<class T> T load(uint64_t p){T v;std::memcpy(&v,reinterpret_cast<const void*>(p),sizeof v);return v;}
-inline void store(uint64_t p,uint32_t v){std::memcpy(reinterpret_cast<void*>(p),&v,4);}
+template<class T> T load(uint64_t p){T v;std::memcpy(&v,CATHERINE_GPTR(p),sizeof v);return v;}
+inline void store(uint64_t p,uint32_t v){std::memcpy(CATHERINE_GPTR(p),&v,4);}
 inline uint32_t rotate(uint32_t v){return(v>>4)|(v<<28);}
 template<class Guest> void execute(Guest& c,unsigned kind){
  const uint64_t builder=c.x[0];
