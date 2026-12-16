@@ -250,10 +250,24 @@ public class CatherineActivity extends SDLActivity {
         }
     }
 
+    // Back menu diagnostics (0.3.1 test builds): key events and menu changes, in menu-debug.txt in the data folder.
+    void menuDebug(String line) {
+        try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(getExternalFilesDir(null), "menu-debug.txt"), true)) {
+            w.write(android.os.SystemClock.uptimeMillis() + " " + line + "\n");
+        } catch (Exception ignored) {}
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (event.getRepeatCount() == 0) {
+            InputDevice d = event.getDevice();
+            menuDebug("key " + KeyEvent.keyCodeToString(code) + (down ? " down" : " up") + " menu=" + menuOpen()
+                    + " device=" + (d == null ? "none" : d.getName() + " external=" + d.isExternal()
+                    + " sources=0x" + Integer.toHexString(d.getSources()))
+                    + " sdlJoystick=" + SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId()));
+        }
         if (menuOpen()) {
             if (down) ignoreKeyUps = false;
             else if (ignoreKeyUps) return true;
@@ -386,6 +400,7 @@ public class CatherineActivity extends SDLActivity {
     }
 
     void openMenu() {
+        menuDebug("openMenu (open=" + menuOpen() + ")");
         if (menuOpen()) return;
         if (menu == null) buildMenu();
         auto.setChecked(prefs().getBoolean(LauncherActivity.KEY_AUTO, false));
@@ -406,6 +421,7 @@ public class CatherineActivity extends SDLActivity {
     }
 
     void closeMenu() {
+        menuDebug("closeMenu (open=" + menuOpen() + ") from " + android.util.Log.getStackTraceString(new Throwable()).split("\n", 4)[2].trim());
         if (!menuOpen()) return;
         menu.setVisibility(View.GONE);
         if (nativeReady) nativeMenuOpen(false);
