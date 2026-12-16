@@ -89,7 +89,7 @@ public class CatherineActivity extends SDLActivity {
     // Checked twice a second, which also follows controllers coming and going.
     void updateTouch() {
         if (touch == null || isFinishing()) return;
-        boolean show = !menuOpen() && (nativePromptStyle() == PROMPTS_TOUCH || !controllerConnected());
+        boolean show = !menuOpen() && !editorOpen() && (nativePromptStyle() == PROMPTS_TOUCH || !controllerConnected());
         boolean shown = touch.getVisibility() == View.VISIBLE;
         if (show != shown) {
             if (!show) touch.releaseAll();
@@ -115,7 +115,8 @@ public class CatherineActivity extends SDLActivity {
     // menus); fingers that join it on a control still press that control.
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (touch == null || touch.getVisibility() != View.VISIBLE || menuOpen()) return super.dispatchTouchEvent(event);
+        if (touch == null || touch.getVisibility() != View.VISIBLE || menuOpen() || editorOpen())
+            return super.dispatchTouchEvent(event);
         int action = event.getActionMasked(), index = event.getActionIndex(), id = event.getPointerId(index);
         switch (action) {
         case MotionEvent.ACTION_DOWN:
@@ -184,6 +185,7 @@ public class CatherineActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (touch != null && !editorOpen()) touch.setLayout(TouchLayout.load(this));
         immersive();
         handler.postDelayed(this::immersive, 600);
     }
@@ -260,23 +262,15 @@ public class CatherineActivity extends SDLActivity {
         return has.length > 0 && has[0];
     }
 
-    // Back menu diagnostics (0.3.1 test builds): key events and menu changes, in menu-debug.txt in the data folder.
-    void menuDebug(String line) {
-        try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(getExternalFilesDir(null), "menu-debug.txt"), true)) {
-            w.write(android.os.SystemClock.uptimeMillis() + " " + line + "\n");
-        } catch (Exception ignored) {}
-    }
-
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        if (event.getRepeatCount() == 0) {
-            InputDevice d = event.getDevice();
-            menuDebug("key " + KeyEvent.keyCodeToString(code) + (down ? " down" : " up") + " menu=" + menuOpen()
-                    + " device=" + (d == null ? "none" : d.getName() + " external=" + d.isExternal()
-                    + " sources=0x" + Integer.toHexString(d.getSources()))
-                    + " sdlJoystick=" + SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId()));
+        if (editorOpen()) {
+            // The editor works by touch; Back or B leaves it without saving, like its Cancel button.
+            if (!down && event.getRepeatCount() == 0 && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_BUTTON_B
+                    || code == KeyEvent.KEYCODE_ESCAPE)) editor.finish(false);
+            return true;
         }
         if (menuOpen()) {
             // Held buttons repeat their key-down: only a fresh press ends the ignoring.
@@ -339,7 +333,8 @@ public class CatherineActivity extends SDLActivity {
 
     @Override
     public void onBackPressed() {
-        if (menuOpen()) closeMenu();
+        if (editorOpen()) editor.finish(false);
+        else if (menuOpen()) closeMenu();
         else openMenu();
     }
 
@@ -378,6 +373,8 @@ public class CatherineActivity extends SDLActivity {
         int width = (int) Theme.dp(this, 300);
         resume = Theme.button(this, "Resume", true, v -> closeMenu());
         actions.addView(resume, params(width, 0));
+        Button controls = Theme.button(this, "On-screen controls", false, v -> openEditor());
+        actions.addView(controls, params(width, 10));
         auto = Theme.checkBox(this, "Launch straight into the game");
         auto.setOnClickListener(v -> {
             SharedPreferences.Editor edit = prefs().edit().putBoolean(LauncherActivity.KEY_AUTO, auto.isChecked());
@@ -411,8 +408,30 @@ public class CatherineActivity extends SDLActivity {
         return p;
     }
 
+    // ---- on-screen controls editor, from the paused menu: the game stays paused behind it as the preview ----
+
+    TouchEditor editor;
+
+    boolean editorOpen() { return editor != null; }
+
+    void openEditor() {
+        if (editorOpen() || menu == null) return;
+        menu.setVisibility(View.GONE);  // still paused: nativeMenuOpen stays true
+        editor = new TouchEditor(this, saved -> {
+            ViewGroup parent = (ViewGroup) editor.getParent();
+            if (parent != null) parent.removeView(editor);
+            editor = null;
+            if (touch != null) touch.setLayout(TouchLayout.load(this));
+            menu.setVisibility(View.VISIBLE);
+            menu.bringToFront();
+            select(selected);
+        });
+        editor.setBackgroundColor(android.graphics.Color.argb(60, 0, 0, 0));
+        addContentView(editor, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        editor.bringToFront();
+    }
+
     void openMenu() {
-        menuDebug("openMenu (open=" + menuOpen() + ")");
         if (menuOpen()) return;
         if (menu == null) buildMenu();
         auto.setChecked(prefs().getBoolean(LauncherActivity.KEY_AUTO, false));
@@ -433,7 +452,6 @@ public class CatherineActivity extends SDLActivity {
     }
 
     void closeMenu() {
-        menuDebug("closeMenu (open=" + menuOpen() + ") from " + android.util.Log.getStackTraceString(new Throwable()).split("\n", 4)[2].trim());
         if (!menuOpen()) return;
         menu.setVisibility(View.GONE);
         if (nativeReady) nativeMenuOpen(false);

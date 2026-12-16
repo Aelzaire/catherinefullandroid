@@ -41,6 +41,12 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation" />
+        <activity android:name="com.catherine.port.TouchEditorActivity"
+            android:exported="false"
+            android:label="On-screen controls"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation" />
         <activity android:name="com.catherine.port.CatherineActivity"
             android:exported="false"
             android:process=":game"

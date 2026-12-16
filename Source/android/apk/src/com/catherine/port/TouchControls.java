@@ -29,13 +29,17 @@ public class TouchControls extends View {
     static final class Control {
         final int kind;
         final long bits;
-        final String label;
+        final String label, id, name;   // id: key in TouchLayout; name: shown in the editor
         float cx, cy, radius, w, h;   // w/h: pill buttons (shoulders, - and +); 0 for round ones
+        float dcx, dcy, dradius, dw, dh;  // the default place and size for this screen
+        boolean hidden;
         int pointer = -1;              // the finger holding it (sticks and the d-pad keep theirs)
         long held;                     // d-pad: direction bits now held
         float sx, sy;                  // stick deflection, -1..1 (y up)
 
-        Control(int kind, long bits, String label) { this.kind = kind; this.bits = bits; this.label = label; }
+        Control(int kind, long bits, String label, String id, String name) {
+            this.kind = kind; this.bits = bits; this.label = label; this.id = id; this.name = name;
+        }
 
         boolean hit(float x, float y, float slop) {
             if (w > 0) return Math.abs(x - cx) <= w / 2 + slop && Math.abs(y - cy) <= h / 2 + slop;
@@ -45,8 +49,18 @@ public class TouchControls extends View {
     }
 
     final ArrayList<Control> controls = new ArrayList<>();
-    final Control stickL = new Control(STICK, STICK_L, "L"), stickR = new Control(STICK, STICK_R, "R");
-    final Control dpad = new Control(DPAD, 0, "");
+    final Control stickL = new Control(STICK, STICK_L, "L", "stickL", "Left stick"),
+            stickR = new Control(STICK, STICK_R, "R", "stickR", "Right stick");
+    final Control dpad = new Control(DPAD, 0, "", "dpad", "D-pad");
+    TouchLayout layout = new TouchLayout();
+    float opacity = 1;
+    // Editor (TouchEditor): touches pick and drag controls instead of pressing them; hidden ones show faintly.
+    boolean editing;
+    Control selected;
+    float grabX, grabY;
+    interface SelectListener { void onSelect(Control c); }
+    SelectListener selectListener;
+    final Paint dashed = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG);
     final RectF rect = new RectF();
@@ -67,16 +81,46 @@ public class TouchControls extends View {
         controls.add(stickL);
         controls.add(dpad);
         controls.add(stickR);
-        controls.add(new Control(BUTTON, A, "A"));
-        controls.add(new Control(BUTTON, B, "B"));
-        controls.add(new Control(BUTTON, X, "X"));
-        controls.add(new Control(BUTTON, Y, "Y"));
-        controls.add(new Control(BUTTON, ZL, "ZL"));
-        controls.add(new Control(BUTTON, L, "L"));
-        controls.add(new Control(BUTTON, R, "R"));
-        controls.add(new Control(BUTTON, ZR, "ZR"));
-        controls.add(new Control(BUTTON, MINUS, "−"));
-        controls.add(new Control(BUTTON, PLUS, "+"));
+        controls.add(new Control(BUTTON, A, "A", "a", "A"));
+        controls.add(new Control(BUTTON, B, "B", "b", "B"));
+        controls.add(new Control(BUTTON, X, "X", "x", "X"));
+        controls.add(new Control(BUTTON, Y, "Y", "y", "Y"));
+        controls.add(new Control(BUTTON, ZL, "ZL", "zl", "ZL"));
+        controls.add(new Control(BUTTON, L, "L", "l", "L"));
+        controls.add(new Control(BUTTON, R, "R", "r", "R"));
+        controls.add(new Control(BUTTON, ZR, "ZR", "zr", "ZR"));
+        controls.add(new Control(BUTTON, MINUS, "−", "minus", "Minus (−)"));
+        controls.add(new Control(BUTTON, PLUS, "+", "plus", "Plus (+)"));
+        dashed.setStyle(Paint.Style.STROKE);
+        dashed.setPathEffect(new android.graphics.DashPathEffect(new float[] { 8 * density, 6 * density }, 0));
+        layout = TouchLayout.load(context);
+    }
+
+    // Use these changes (the editor's working copy, or the saved file) from now on.
+    void setLayout(TouchLayout l) {
+        layout = l;
+        applyLayout();
+    }
+
+    // Places every control at its default spot moved by the player's offset, sized by its own and the overall size,
+    // and kept on screen.
+    void applyLayout() {
+        int width = getWidth(), height = getHeight();
+        if (width == 0 || height == 0) return;
+        float all = layout.overallSize();
+        opacity = layout.opacity();
+        for (Control c : controls) {
+            float k = all * layout.size(c.id);
+            c.radius = c.dradius * k;
+            c.w = c.dw * k;
+            c.h = c.dh * k;
+            float hw = c.w > 0 ? c.w / 2 : c.radius, hh = c.w > 0 ? c.h / 2 : c.radius;
+            c.cx = TouchLayout.clamp(c.dcx + layout.offsetX(c.id) * width, hw, Math.max(hw, width - hw));
+            c.cy = TouchLayout.clamp(c.dcy + layout.offsetY(c.id) * height, hh, Math.max(hh, height - hh));
+            c.hidden = layout.hidden(c.id);
+            if (c.hidden) { c.pointer = -1; c.held = 0; c.sx = c.sy = 0; }
+        }
+        invalidate();
     }
 
     Control find(long bits) {
@@ -110,12 +154,15 @@ public class TouchControls extends View {
         float mw = 50 * s, mh = 32 * s;
         pill(find(MINUS), width / 2f - 50 * s, top, mw, mh);
         pill(find(PLUS), width / 2f + 50 * s, top, mw, mh);
-        text.setTextSize(20 * s);
+        baseText = 20 * s;
+        applyLayout();
     }
 
-    static void place(Control c, float x, float y, float r) { c.cx = x; c.cy = y; c.radius = r; c.w = c.h = 0; }
+    float baseText;
 
-    static void pill(Control c, float x, float y, float w, float h) { c.cx = x; c.cy = y; c.w = w; c.h = h; c.radius = h / 2; }
+    static void place(Control c, float x, float y, float r) { c.dcx = x; c.dcy = y; c.dradius = r; c.dw = c.dh = 0; }
+
+    static void pill(Control c, float x, float y, float w, float h) { c.dcx = x; c.dcy = y; c.dw = w; c.dh = h; c.dradius = h / 2; }
 
     // ---- touches (from CatherineActivity.dispatchTouchEvent) ----
 
@@ -125,6 +172,7 @@ public class TouchControls extends View {
         Control best = null;
         float bestDistance = Float.MAX_VALUE;
         for (Control c : controls) {
+            if (c.hidden) continue;
             if (c.pointer >= 0 && c.kind != BUTTON) continue;
             if (!c.hit(x, y, c.kind == BUTTON ? slop : c.radius * 0.35f)) continue;
             float dx = x - c.cx, dy = y - c.cy, d = dx * dx + dy * dy;
@@ -150,7 +198,7 @@ public class TouchControls extends View {
                     if (!c.hit(x, y, 18 * density)) {
                         c.pointer = -1;
                         for (Control other : controls)
-                            if (other.kind == BUTTON && other.pointer < 0 && other.hit(x, y, 0)) {
+                            if (other.kind == BUTTON && !other.hidden && other.pointer < 0 && other.hit(x, y, 0)) {
                                 other.pointer = id;
                                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                                 break;
@@ -227,17 +275,74 @@ public class TouchControls extends View {
         invalidate();
     }
 
+    // ---- editor ----
+
+    void setEditing(boolean on) {
+        editing = on;
+        setClickable(on);
+        releaseAll();
+        invalidate();
+    }
+
+    void select(Control c) {
+        selected = c;
+        if (selectListener != null) selectListener.onSelect(c);
+        invalidate();
+    }
+
+    // Edit mode only: a touch picks the control under it (hidden ones too) and drags it.
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!editing) return false;
+        float x = event.getX(), y = event.getY();
+        switch (event.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN: {
+            Control best = null;
+            float bestDistance = Float.MAX_VALUE;
+            for (Control c : controls) {
+                if (!c.hit(x, y, 12 * density)) continue;
+                float dx = x - c.cx, dy = y - c.cy, d = dx * dx + dy * dy;
+                if (d < bestDistance) { bestDistance = d; best = c; }
+            }
+            select(best);
+            if (best != null) {
+                grabX = x - best.cx;
+                grabY = y - best.cy;
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            }
+            return true;
+        }
+        case MotionEvent.ACTION_MOVE:
+            if (selected != null) {
+                Control c = selected;
+                layout.setOffset(c.id, (x - grabX - c.dcx) / getWidth(), (y - grabY - c.dcy) / getHeight());
+                applyLayout();
+                // Keep the stored offset matching where the control stopped at the screen's edge.
+                layout.setOffset(c.id, (c.cx - c.dcx) / getWidth(), (c.cy - c.dcy) / getHeight());
+            }
+            return true;
+        default:
+            return true;
+        }
+    }
+
     // ---- drawing ----
+
+    int alpha(int a) { return Math.round(a * opacity); }
 
     @Override
     protected void onDraw(Canvas canvas) {
         float stroke = 2 * density;
         ring.setStrokeWidth(stroke);
         for (Control c : controls) {
+            if (c.hidden && !editing) continue;
+            int save = c.hidden ? canvas.saveLayerAlpha(null, 90) : -1;
+            float k = c.dradius > 0 ? c.radius / c.dradius : 1;
+            text.setTextSize(baseText * k);
             boolean pressed = c.pointer >= 0 || c.held != 0;
-            fill.setColor(pressed ? Color.argb(150, 232, 70, 140) : Color.argb(70, 20, 6, 18));
-            ring.setColor(Color.argb(pressed ? 230 : 140, 255, 255, 255));
-            text.setColor(Color.argb(pressed ? 255 : 190, 255, 255, 255));
+            fill.setColor(pressed ? Color.argb(alpha(150), 232, 70, 140) : Color.argb(alpha(70), 20, 6, 18));
+            ring.setColor(Color.argb(alpha(pressed ? 230 : 140), 255, 255, 255));
+            text.setColor(Color.argb(alpha(pressed ? 255 : 190), 255, 255, 255));
             if (c.w > 0) {
                 rect.set(c.cx - c.w / 2, c.cy - c.h / 2, c.cx + c.w / 2, c.cy + c.h / 2);
                 canvas.drawRoundRect(rect, c.h / 2, c.h / 2, fill);
@@ -248,17 +353,26 @@ public class TouchControls extends View {
                 canvas.drawCircle(c.cx, c.cy, c.radius, ring);
                 drawLabel(canvas, c.label, c.cx, c.cy);
             } else if (c.kind == STICK) {
-                fill.setColor(Color.argb(55, 20, 6, 18));
+                fill.setColor(Color.argb(alpha(55), 20, 6, 18));
                 canvas.drawCircle(c.cx, c.cy, c.radius, fill);
-                ring.setColor(Color.argb(120, 255, 255, 255));
+                ring.setColor(Color.argb(alpha(120), 255, 255, 255));
                 canvas.drawCircle(c.cx, c.cy, c.radius, ring);
                 float kx = c.cx + c.sx * c.radius * 0.6f, ky = c.cy - c.sy * c.radius * 0.6f, kr = c.radius * 0.45f;
-                fill.setColor(pressed ? Color.argb(170, 232, 70, 140) : Color.argb(110, 60, 20, 50));
+                fill.setColor(pressed ? Color.argb(alpha(170), 232, 70, 140) : Color.argb(alpha(110), 60, 20, 50));
                 canvas.drawCircle(kx, ky, kr, fill);
-                ring.setColor(Color.argb(pressed ? 230 : 160, 255, 255, 255));
+                ring.setColor(Color.argb(alpha(pressed ? 230 : 160), 255, 255, 255));
                 canvas.drawCircle(kx, ky, kr, ring);
             } else {
                 drawDpad(canvas, c);
+            }
+            if (save >= 0) canvas.restoreToCount(save);
+            if (editing && (c == selected || c.hidden)) {
+                dashed.setStrokeWidth((c == selected ? 3 : 1.5f) * density);
+                dashed.setColor(c == selected ? Theme.PINK : Color.argb(160, 255, 255, 255));
+                float pad = 6 * density;
+                if (c.w > 0) rect.set(c.cx - c.w / 2 - pad, c.cy - c.h / 2 - pad, c.cx + c.w / 2 + pad, c.cy + c.h / 2 + pad);
+                else rect.set(c.cx - c.radius - pad, c.cy - c.radius - pad, c.cx + c.radius + pad, c.cy + c.radius + pad);
+                canvas.drawRoundRect(rect, 10 * density, 10 * density, dashed);
             }
         }
     }
@@ -278,8 +392,8 @@ public class TouchControls extends View {
             else if (dir == LEFT) { l = c.cx - arm; r = c.cx - half * 0.6f; t = c.cy - half; b = c.cy + half; }
             else { l = c.cx + half * 0.6f; r = c.cx + arm; t = c.cy - half; b = c.cy + half; }
             boolean on = (c.held & dir) != 0;
-            fill.setColor(on ? Color.argb(170, 232, 70, 140) : Color.argb(75, 20, 6, 18));
-            ring.setColor(Color.argb(on ? 230 : 140, 255, 255, 255));
+            fill.setColor(on ? Color.argb(alpha(170), 232, 70, 140) : Color.argb(alpha(75), 20, 6, 18));
+            ring.setColor(Color.argb(alpha(on ? 230 : 140), 255, 255, 255));
             rect.set(l, t, r, b);
             float corner = half * 0.35f;
             canvas.drawRoundRect(rect, corner, corner, fill);

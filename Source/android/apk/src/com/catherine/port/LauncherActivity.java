@@ -64,7 +64,7 @@ public class LauncherActivity extends Activity {
     static final String EXTRA_STAY = "stayOnMenu";  // from the in-game menu: show this screen, no automatic start
 
     TextView status, autoNote, saveInfo;
-    Button play, choose, usePak, importSave, exportSave;
+    Button play, choose, controls, usePak, importSave, exportSave;
     CheckBox auto;
     boolean preparing;
 
@@ -122,6 +122,8 @@ public class LauncherActivity extends Activity {
         half.leftMargin = (int) dp(10);
         saves.addView(exportSave, half);
         actions.addView(saves, buttonParams(width, 12));
+        controls = Theme.button(this, "On-screen controls", false, v -> startActivity(new Intent(this, TouchEditorActivity.class)));
+        actions.addView(controls, buttonParams(width, 12));
 
         saveInfo = new TextView(this);
         saveInfo.setTextColor(Theme.MUTED);
