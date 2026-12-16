@@ -217,6 +217,13 @@ int main(int argc, char **argv) {
         }
         if (env) fclose(env);
     }
+#ifdef CATHERINE_TEST_PRESET
+    {   // Test builds: settings built in (catherine-env.txt can still override them).
+        static const char *const preset[] = {CATHERINE_TEST_PRESET};
+        for (size_t i = 0; i < sizeof preset / sizeof preset[0]; i += 2)
+            if (!getenv(preset[i])) setenv(preset[i], preset[i + 1], 1), fprintf(stderr, "test preset: %s=%s\n", preset[i], preset[i + 1]);
+    }
+#endif
     if (!getenv("CATHERINE_NO_PROFILER")) { extern void catherine_android_profiler_start(void); catherine_android_profiler_start(); }
     fprintf(stderr, "Catherine Android: data folder %s\n", executable);
 #else
