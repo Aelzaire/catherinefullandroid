@@ -141,7 +141,7 @@ void UpdateUniformBuffer_native(const uint64_t* x) {  // the data is copied now:
     Cmd cmd{Cmd::UpdateUniformBuffer};
     cmd.a[0] = x[1], cmd.a[1] = x[2], cmd.a[2] = x[3];
     size_t n = size_t(x[4]);
-    record(x[0], cmd, reinterpret_cast<const void*>(x[5]), n);
+    record(x[0], cmd, CATHERINE_GPTR(x[5]), n);
 }
 void UpdateUniformBuffer(CPU& c) { UpdateUniformBuffer_native(c.x); }
 
@@ -151,7 +151,7 @@ void UpdateUniformBuffer(CPU& c) { UpdateUniformBuffer_native(c.x); }
 
 void SetBlendColor(CPU& c) {
     Cmd cmd{Cmd::SetBlendColor};
-    if (c.x[1]) std::memcpy(cmd.f, reinterpret_cast<const void*>(c.x[1]), 16);
+    if (c.x[1]) std::memcpy(cmd.f, CATHERINE_GPTR(c.x[1]), 16);
     record(c.x[0], cmd);
 }
 

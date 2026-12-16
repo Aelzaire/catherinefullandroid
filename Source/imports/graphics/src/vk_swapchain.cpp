@@ -213,7 +213,7 @@ void check_orientation(SwapchainInfo& s) {
 }
 
 void w_vkCreateSwapchainKHR(CPU& c) {  // (device, const VkSwapchainCreateInfoKHR*, alloc, VkSwapchainKHR*)
-    VkSwapchainCreateInfoKHR ci = *reinterpret_cast<const VkSwapchainCreateInfoKHR*>(c.x[1]);
+    VkSwapchainCreateInfoKHR ci = *static_cast<const VkSwapchainCreateInfoKHR*>(CATHERINE_GPTR(c.x[1]));
     uint64_t game_surface = reinterpret_cast<uint64_t>(ci.surface);
     ci.surface = bridge::host_surface(game_surface);
     ci.pNext = nullptr;

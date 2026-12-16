@@ -91,7 +91,7 @@ bool c02_bridge::direct::write(uint64_t destination, const void* source, size_t 
     if (!bytes) return true;
     if (destination < input + bytes && input < destination + bytes) return false;
     const iovec local = {const_cast<void*>(source), bytes};
-    const iovec remote = {reinterpret_cast<void*>(destination), bytes};
+    const iovec remote = {CATHERINE_GPTR(destination), bytes};
     const long transferred = syscall(SYS_process_vm_writev, getpid(), &local, 1UL, &remote, 1UL, 0UL);
     return transferred >= 0 && static_cast<size_t>(transferred) == bytes;
 }

@@ -1,3 +1,9 @@
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GX(a) ((uint64_t)(a))
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 // Included by the existing native movement bridge. All output is private
 // render-copy storage; native skeleton nodes and gameplay state are read only.
 #include "babel_node_interpolation.h"
@@ -153,7 +159,7 @@ extern "C" void catherine_babel_rigid_copied(uint64_t mesh,uint32_t slot,uint64_
  if(active()){std::lock_guard lock(mutex);rigid_copies.erase(destination);}
  if(!owned||!read(mesh+8,node)||!node||!read(mesh+0x20,flags)||
     (flags&0xf01u)||!read(mesh+0x1b8,base)||destination!=base+64*slot)return;
- const uint64_t result=world(parent,node);if(result!=node+0x20&&!c02_bridge::write_bytes(destination,reinterpret_cast<const void*>(result),64))return;
+ const uint64_t result=world(parent,node);if(result!=node+0x20&&!c02_bridge::write_bytes(destination,CATHERINE_GPTR(result),64))return;
  std::lock_guard lock(mutex);sync(catherine_announcement_frame_clock()>>32);
  for(const auto&p:players)if(p.owner.parent==parent){Rigid r;r.lifetime=p.lifetime;r.frame=sampled_frame;if(read(destination,r.words)){if(rigid_copies.size()>65536)rigid_copies.clear();rigid_copies[destination]=r;++catherine_babel_pose_counters[2];}break;}
 }

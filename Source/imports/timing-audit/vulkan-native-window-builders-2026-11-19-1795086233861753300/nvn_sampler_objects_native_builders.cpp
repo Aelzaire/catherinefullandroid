@@ -34,7 +34,7 @@ SamplerInfo decode_builder(CPU& c, uint64_t b) {
     native_sampler_get(c,4,b,tmp);
     s.compare_mode = ld<uint32_t>(tmp), s.compare_func = ld<uint32_t>(tmp + 4);
     native_sampler_get(c,5,b,tmp);
-    std::memcpy(s.border, reinterpret_cast<const void*>(tmp), 16);
+    std::memcpy(s.border, CATHERINE_GPTR(tmp), 16);
     s.max_anisotropy = native_sampler_float(c,6,b);
     s.reduction = uint32_t(native_sampler_get(c,7,b,tmp));
     return s;
@@ -116,7 +116,7 @@ void GetCompare(CPU& c) {
 }
 
 void GetBorderColor(CPU& c) {
-    if (c.x[1]) std::memcpy(reinterpret_cast<void*>(c.x[1]), info_of(c.x[0]).border, 16);
+    if (c.x[1]) std::memcpy(CATHERINE_GPTR(c.x[1]), info_of(c.x[0]).border, 16);
 }
 
 }  // namespace

@@ -461,7 +461,7 @@ void SetRenderTargets(CPU& c) {
 void ClearColor(CPU& c) {
     Cmd cmd{Cmd::ClearColor};
     cmd.n = uint32_t(c.x[1]);
-    if (c.x[2]) std::memcpy(cmd.f, reinterpret_cast<const void*>(c.x[2]), 16);
+    if (c.x[2]) std::memcpy(cmd.f, CATHERINE_GPTR(c.x[2]), 16);
     cmd.mask = uint32_t(c.x[3]);
     record(c.x[0], cmd);
 }

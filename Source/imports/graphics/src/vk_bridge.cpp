@@ -113,7 +113,7 @@ void w_vkEnumerateInstanceLayerProperties(CPU& c) {
 void w_vkCreateInstance(CPU& c) {  // (const VkInstanceCreateInfo*, alloc, VkInstance*)
     load_loader();
     game::renderer_start();
-    VkInstanceCreateInfo ci = *reinterpret_cast<const VkInstanceCreateInfo*>(c.x[0]);
+    VkInstanceCreateInfo ci = *static_cast<const VkInstanceCreateInfo*>(CATHERINE_GPTR(c.x[0]));
     uint32_t nhave = 0;
     host_enum_inst_ext(nullptr, &nhave, nullptr);
     std::vector<VkExtensionProperties> have(nhave);
@@ -220,7 +220,7 @@ void w_vkGetPhysicalDeviceQueueFamilyProperties2(CPU& c) {  // (physical, uint32
     }
     uint32_t w = std::min(want, n);
     p_vkGetPhysicalDeviceQueueFamilyProperties2(arg<VkPhysicalDevice>(c.x[0]), &w,
-                                                reinterpret_cast<VkQueueFamilyProperties2*>(c.x[2]));
+                                                static_cast<VkQueueFamilyProperties2*>(CATHERINE_GPTR(c.x[2])));
     st<uint32_t>(c.x[1], w);
 }
 
@@ -228,7 +228,7 @@ void w_vkGetPhysicalDeviceQueueFamilyProperties2(CPU& c) {  // (physical, uint32
 
 void w_vkCreateDevice(CPU& c) {  // (physical, const VkDeviceCreateInfo*, alloc, VkDevice*)
     VkPhysicalDevice pd = arg<VkPhysicalDevice>(c.x[0]);
-    VkDeviceCreateInfo ci = *reinterpret_cast<const VkDeviceCreateInfo*>(c.x[1]);
+    VkDeviceCreateInfo ci = *static_cast<const VkDeviceCreateInfo*>(CATHERINE_GPTR(c.x[1]));
     uint32_t n = 0;
     p_vkEnumerateDeviceExtensionProperties(pd, nullptr, &n, nullptr);
     std::vector<VkExtensionProperties> have(n);
@@ -295,7 +295,7 @@ VkSurfaceKHR host_surface(uint64_t game) {
 }
 
 void w_vkCreateViSurfaceNN(CPU& c) {  // (instance, const VkViSurfaceCreateInfoNN*, alloc, VkSurfaceKHR*)
-    auto* vi = reinterpret_cast<const VkViSurfaceCreateInfoNN*>(c.x[1]);
+    auto* vi = static_cast<const VkViSurfaceCreateInfoNN*>(CATHERINE_GPTR(c.x[1]));
     uint64_t s = 0;
     auto r = VkResult(plat::vulkan_create_surface(arg<VkInstance>(c.x[0]), vi->window, &s,
                                                   reinterpret_cast<void*>(host_gipa)));

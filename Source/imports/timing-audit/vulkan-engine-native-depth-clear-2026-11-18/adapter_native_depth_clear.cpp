@@ -196,9 +196,9 @@ void log(const char* format, ...) {
 std::string describe(uint64_t address){char text[32];std::snprintf(text,sizeof text,"%#llx",(unsigned long long)address);return text;}
 std::atomic<uint64_t> g_frame{0};
 static void vi_ok(CPU& c){c.x[0]=0;}
-static void vi_open(CPU& c){*reinterpret_cast<uint64_t *>(c.x[0])=1;c.x[0]=0;}
-static void vi_layer(CPU& c){void *w=plat::create_window();if(!w)fatal("Unable to create graphics window");*reinterpret_cast<uint64_t *>(c.x[0])=1;c.x[0]=0;}
-static void vi_native(CPU& c){void *w=plat::create_window();if(!w)fatal("Unable to create graphics window");*reinterpret_cast<uint64_t *>(c.x[0])=(uint64_t)w;c.x[0]=0;}
+static void vi_open(CPU& c){*static_cast<uint64_t *>(CATHERINE_GPTR(c.x[0]))=1;c.x[0]=0;}
+static void vi_layer(CPU& c){void *w=plat::create_window();if(!w)fatal("Unable to create graphics window");*static_cast<uint64_t *>(CATHERINE_GPTR(c.x[0]))=1;c.x[0]=0;}
+static void vi_native(CPU& c){void *w=plat::create_window();if(!w)fatal("Unable to create graphics window");*static_cast<uint64_t *>(CATHERINE_GPTR(c.x[0]))=(uint64_t)w;c.x[0]=0;}
 static void nv_noop(CPU&){}
 NX_HLE("_ZN2nn2vi10InitializeEv",vi_ok);
 NX_HLE("_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE",vi_open);
