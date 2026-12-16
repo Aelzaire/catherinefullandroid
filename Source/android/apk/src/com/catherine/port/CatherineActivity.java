@@ -250,6 +250,16 @@ public class CatherineActivity extends SDLActivity {
         }
     }
 
+    final java.util.HashSet<Integer> selectDevices = new java.util.HashSet<>();
+
+    boolean hasOwnSelect(KeyEvent event) {
+        if (selectDevices.contains(event.getDeviceId())) return true;
+        InputDevice d = event.getDevice();
+        if (d == null) return false;
+        boolean[] has = d.hasKeys(KeyEvent.KEYCODE_BUTTON_SELECT);
+        return has.length > 0 && has[0];
+    }
+
     // Back menu diagnostics (0.3.1 test builds): key events and menu changes, in menu-debug.txt in the data folder.
     void menuDebug(String line) {
         try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(getExternalFilesDir(null), "menu-debug.txt"), true)) {
@@ -269,7 +279,8 @@ public class CatherineActivity extends SDLActivity {
                     + " sdlJoystick=" + SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId()));
         }
         if (menuOpen()) {
-            if (down) ignoreKeyUps = false;
+            // Held buttons repeat their key-down: only a fresh press ends the ignoring.
+            if (down && event.getRepeatCount() == 0) ignoreKeyUps = false;
             else if (ignoreKeyUps) return true;
             switch (code) {
             case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_ESCAPE:
@@ -289,11 +300,12 @@ public class CatherineActivity extends SDLActivity {
                 return true;  // nothing reaches the paused game
             }
         }
-        // Back from the system (button or gesture), or from a handheld's own Back button (AYN Thor: its built-in
-        // controller sends it, so SDL also counts that device as a gamepad). On an external gamepad SDL reads, Back
-        // can be the Minus button, so it stays with the game.
+        // Back from the system (button or gesture), or a gamepad's own Back button: the AYN Thor's built-in
+        // "Odin Controller" sends it, and reports itself as an external gamepad. Some gamepads send Back for their
+        // Minus button instead, so Back stays with the game on a gamepad that has no Select (Minus) key of its own.
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT) selectDevices.add(event.getDeviceId());
         if (code == KeyEvent.KEYCODE_BACK && (!SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId())
-                || (event.getDevice() != null && !event.getDevice().isExternal()))) {
+                || hasOwnSelect(event))) {
             if (!down && event.getRepeatCount() == 0) openMenu();
             return true;
         }
