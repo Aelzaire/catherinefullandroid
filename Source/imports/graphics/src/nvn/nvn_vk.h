@@ -8,13 +8,17 @@
 #include "nvn.h"
 #include "vk_gen.h"
 
+namespace catherine { bool requested_distortion_filter(); }
+
 namespace nx::nvn {
 
+struct DistortionSource {std::vector<std::vector<uint8_t>> levels;};
 struct GpuImage {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // every level and layer
     VkFormat format = VK_FORMAT_UNDEFINED;
+    VkImageUsageFlags usage = 0;  // actual creation flags; zero for older auxiliary images
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     uint32_t width = 0, height = 0, levels = 1, layers = 1, depth = 1;  // depth: 3D images only
     VkImageViewType view_type = VK_IMAGE_VIEW_TYPE_2D;
@@ -24,6 +28,9 @@ struct GpuImage {
     // Given texels by nvnTextureWriteTexels: those never reach guest memory here, so it is not uploaded from there
     // again (a pool flush over it wiped the light probes' direction map, docs/nvn/DEBUG.md #49).
     bool texels = false;
+    bool distortion_filter_enabled = true;
+    bool nightmare_distortion = false; // Recognized immutable displacement map; includes later mip writes.
+    std::shared_ptr<DistortionSource> distortion_source;
     uint32_t controller_art_id = 0;  // exact immutable PC prompt/tutorial identity; zero for ordinary images
     uint64_t controller_art_version = 0;
     VkComponentMapping swizzle{};  // for sampling (attachment views stay identity)
@@ -38,9 +45,15 @@ struct GpuImage {
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     VkDeviceSize msaa_bytes = 0;
     bool msaa_valid = false;
+    uint32_t effect_base_width = 0, effect_base_height = 0;
+    bool effect_full_resolution = false;
     // Physical shadow maps can exceed the unchanged guest texture dimensions.
     uint32_t shadow_base_width = 0, shadow_base_height = 0, shadow_requested = 0;
 };
+inline bool distortion_settings_current(const GpuImage& image) {
+    return !image.nightmare_distortion || image.distortion_filter_enabled==catherine::requested_distortion_filter();
+}
+
 
 VkDevice vk_device();
 bool vk_depth_clip_control();
@@ -50,6 +63,8 @@ VkPhysicalDevice vk_physical();
 // nvn_gpu_pick.cpp: logs every device and returns the one NX_GPU asks for (default: the first discrete GPU).
 VkPhysicalDevice pick_physical_device(const std::vector<VkPhysicalDevice>& devices);
 uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want);
+void prepare_screen_effect_texture(uint64_t texture);
+void prepare_depth_of_field_texture(uint64_t texture);
 void init_msaa_caps();
 unsigned msaa_sample_mask();
 VkSampleCountFlagBits prepare_msaa_pass(VkCommandBuffer cb, GpuImage* const (&images)[9],
@@ -72,7 +87,8 @@ bool present_pass_targets(VkFormat format, const std::vector<VkImage>& images, V
                           VkSurfaceTransformFlagBitsKHR transform);
 bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index);
 void present_pass_release();  // its views of the swapchain images, before the swapchain is destroyed
-bool present_pass_failed();   // the pass could not be made: frames are blitted, upright
+bool present_pass_failed();
+void present_post_aa_timing();   // the pass could not be made: frames are blitted, upright
 GpuImage* present_pass_test_target();  // NX_PRESENT_TEST: an offscreen "display" for the pass (headless dumps)
 // nvn_bc.cpp: BC textures decoded on the CPU where the GPU has no textureCompressionBC (NX_FORCE_BC_DECODE=1 anyway).
 bool bc_host_decode(uint32_t nvn_format);         // a BC format this device cannot sample (BC6H excepted)
@@ -181,6 +197,11 @@ uint32_t frame_dump_every();
 bool frame_dump_due(uint64_t presents);  // NX_DUMP_FRAMES, or a dump_frames file in the data folder
 bool frame_dump_record(VkCommandBuffer cb, GpuImage& img);
 void frame_dump_write(const GpuImage& img, uint64_t frame);
+void screenshot_prepare_frame();
+bool screenshot_capture_due(const GpuImage& src);
+void screenshot_capture_failed();
+void screenshot_write(const GpuImage& src);
+GpuImage* present_pass_clean_source(GpuImage* fallback);
 bool debug_snapshots_pending();  // NX_SNAP_*: this submit recorded snapshots (it is then waited for)
 
 // nvn_draw.cpp: replays one draw-related command; ends the render pass it may have open when asked.

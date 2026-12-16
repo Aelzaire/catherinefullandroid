@@ -2,6 +2,7 @@
 #include "cpu.h"
 #include "simd.h"
 #include "timing_clock.h"
+#include "regional_asset_paths.h"
 #include "prison_wait_ticks.h"
 #include "lounge_wait_ticks.h"
 #include "stage_two_wait_ticks.h"
@@ -11,6 +12,7 @@
 #include "puzzle_recipe_guest.h"
 #include "story_pending_wait_ticks.h"
 #include "pzl_dead_wait_boundary_ticks.h"
+#include "C:/catherine/recomp/Source/native-motion/native_colosseum_terminal.h"
 
 void f_70000001c0(Cpu *c);
 void f_7000000480(Cpu *c);
@@ -3693,6 +3695,7 @@ void f_7000272910(Cpu *c) {
 
 void f_70002729b0(Cpu *c) {
     FN_ENTER(0x70002729b0ull);
+    const uint64_t colosseum_queue=c->x[0];
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x19 = c->x[19], x29 = c->x[29], x30 = c->x[30], sp_ = c->sp;
     sp_ = (uint64_t)(sp_ - 0x30ull);
@@ -3707,7 +3710,13 @@ void f_70002729b0(Cpu *c) {
     x0 = (uint64_t)(sp_ + 0x0ull);
     { uint64_t ea = sp_ + 0x8ull; ST64(ea, x8); }
     x30 = 0x70002729e0ull; c->x[0] = x0; c->x[8] = x8; c->x[29] = x29; c->x[30] = x30; c->sp = sp_; f_700009eeb0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
+    { const uint64_t colosseum_vm=x0;
+    const uint32_t delivery=catherine_colosseum_vm_delivery_before(colosseum_queue,colosseum_vm);
+    if (delivery) { x0=delivery;c->x[0]=x0; }
+    else {
     x30 = 0x70002729e4ull; c->x[30] = x30; f_7000272b10(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
+    x0=catherine_colosseum_vm_delivery_after(colosseum_queue,colosseum_vm,(uint32_t)x0);c->x[0]=x0;
+    } }
     x19 = (uint32_t)(0u | (uint32_t)x0);
     x0 = (uint64_t)(sp_ + 0x0ull);
     x30 = 0x70002729f0ull; c->x[0] = x0; c->x[19] = x19; c->x[30] = x30; f_700009dad0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
@@ -3737,6 +3746,7 @@ void f_7000272a10(Cpu *c) {
     x0 = (uint64_t)(sp_ + 0x10ull);
     { uint64_t ea = sp_ + 16; ST64(ea, x21); ST64(ea + 8, x8); }
     x30 = 0x7000272a44ull; c->x[0] = x0; c->x[8] = x8; c->x[21] = x21; c->x[30] = x30; c->sp = sp_; f_700009eeb0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
+    catherine_colosseum_vm_delivery_release(x0);
     x20 = (uint64_t)(0ull | x0);
     x0 = (uint64_t)(sp_ + 0x10ull);
     x30 = 0x7000272a50ull; c->x[0] = x0; c->x[20] = x20; c->x[30] = x30; f_700009dad0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
@@ -3799,6 +3809,7 @@ void f_7000272a90(Cpu *c) {
 extern uint32_t catherine_dev_optional_vm_branch(uint64_t vm,uint32_t *destination);
 void f_7000272b10(Cpu *c) {
     FN_ENTER(0x7000272b10ull);
+    if (catherine_hold_colosseum_vm_boundary(c->x[0])) { c->x[0]=1; return; }
     catherine_dev_puzzle_before_vm(c,c->x[0]);
     uint32_t direct_destination = 0;
     uint32_t direct_branch = catherine_dev_optional_vm_branch(c->x[0],&direct_destination);
@@ -13558,6 +13569,28 @@ void f_700027aaf0(Cpu *c) {
     c->x[8] = x8; c->x[9] = x9; rt_udf(c, 0x700027ab0cull);
 }
 
+#include <string.h>
+extern unsigned catherine_audio_levels(void);
+// The 32 CRI players reuse 16 ACB slots across scenes and voice languages.
+static unsigned pc_bank_gain(uint64_t player) {
+    const unsigned levels=catherine_audio_levels();
+    if(levels==0x6464)return 100;
+    const unsigned slot=LD32(player+0x14);
+    if(slot>=16)return 100;
+    const uint64_t bank=LD64(0x7000ccb9e8ull)+slot*0x238ull;
+    const char *path=(const char*)(uintptr_t)(bank+12);
+    const char *name=strrchr(path,'/');
+    name=name?name+1:path;
+    if(!strcmp(name,"bgm.acb"))return levels&255;
+    return levels>>8;
+}
+static uint32_t pc_scale_gain(uint32_t raw,unsigned gain) {
+    float value;
+    memcpy(&value,&raw,sizeof value);
+    value*=gain*0.01f;
+    memcpy(&raw,&value,sizeof raw);
+    return raw;
+}
 void f_700027ab10(Cpu *c) {
     FN_ENTER(0x700027ab10ull);
     Flags F = {0};
@@ -13572,9 +13605,14 @@ void f_700027ab10(Cpu *c) {
     x8 = (uint64_t)(0ull | x19);
     { uint64_t ea = x8 + 28; c->v[1] = LD32(ea); x8 = ea; }
     F.nz = cmp_s(c, VSF32(1), VSF32(0));
-    if (fc_nz(&F, CC_EQ)) { goto L_700027ab58; }
+    // Keep the native volume cache unscaled: fade completion tests read it.
+    static unsigned attenuation[32];
+    unsigned gain=pc_bank_gain(x19);
+    if (fc_nz(&F, CC_EQ) && attenuation[x0]==100-gain) { goto L_700027ab58; }
+    attenuation[x0]=100-gain;
     { uint64_t ea = x8 + 0x0ull; ST32(ea, VS32(0)); }
     { uint64_t ea = x19 + 0x8ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
+    if(gain!=100)c->v[0]=pc_scale_gain(VS32(0),gain);
     x30 = 0x700027ab48ull; c->x[0] = x0; c->x[8] = x8; c->x[19] = x19; c->x[29] = x29; c->x[30] = x30; c->sp = sp_; f_70003757d0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     { uint64_t ea = x19 + 0x8ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
     { uint64_t ea = sp_ + 16; uint64_t a = LD64(ea), b = LD64(ea + 8); x29 = (uint64_t)(a); x30 = (uint64_t)(b); }
@@ -16998,6 +17036,7 @@ void f_700027d890(Cpu *c) {
     { uint64_t ea = sp_ + 32; ST64(ea, c->x[9]); ST64(ea + 8, x8); }
     x30 = 0x700027d8ccull; c->x[8] = x8; c->x[30] = x30; c->sp = sp_; f_7000040c60(c); x0 = c->x[0]; x1 = c->x[1]; x8 = c->x[8]; x30 = c->x[30];
     x1 = (uint64_t)(sp_ + 0x20ull);
+    x1 = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)x1);
     c->x[2] = (uint64_t)(0ull | 0ull);
     c->x[3] = (uint32_t)(0u | 0u);
     x30 = 0x700027d8dcull; c->x[1] = x1; c->x[30] = x30; f_700038d7d0(c); x0 = c->x[0]; x1 = c->x[1]; x8 = c->x[8]; x30 = c->x[30];
@@ -17235,6 +17274,8 @@ L_700027dbdc:;
     c->x[1] = (uint64_t)(x22 - 0x104ull);
     c->x[2] = (uint64_t)(0ull | 0ull);
     c->x[3] = (uint32_t)(0u | 0u);
+    // CRI bank/stream loads bypass the general resource-name APIs.
+    c->x[1] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[1]);
     x30 = 0x700027dbf0ull; c->x[30] = x30; f_700035ff80(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     { uint64_t ea = x22 + 0x18ull; ST64(ea, x0); }
     goto L_700027dc38;
@@ -17249,6 +17290,8 @@ L_700027dbf8:;
 L_700027dc14:;
     c->x[4] = (uint64_t)(0ull | 0ull);
     c->x[5] = (uint32_t)(0u | 0u);
+    // CRI bank/stream loads bypass the general resource-name APIs.
+    c->x[3] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[3]);
     x30 = 0x700027dc20ull; c->x[0] = x0; c->x[8] = x8; c->x[22] = x22; c->x[30] = x30; f_700038e1b0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
     goto L_700027dc34;
 L_700027dc24:;
@@ -17256,6 +17299,9 @@ L_700027dc24:;
 L_700027dc28:;
     c->x[4] = (uint64_t)(0ull | 0ull);
     c->x[5] = (uint32_t)(0u | 0u);
+    // CRI bank/stream loads bypass the general resource-name APIs.
+    c->x[1] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[1]);
+    c->x[3] = (uint64_t)(uintptr_t)catherine_regional_asset_path((const char*)(uintptr_t)c->x[3]);
     x30 = 0x700027dc34ull; c->x[0] = x0; c->x[30] = x30; f_700038e0b0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
 L_700027dc34:;
     { uint64_t ea = x22 + 0x10ull; ST64(ea, x0); }
@@ -18023,6 +18069,17 @@ L_700027e628:;
     c->x[1] = (uint64_t)(0ull | c->x[21]);
     c->x[30] = 0x700027e634ull; c->x[0] = x0; c->x[8] = x8; c->x[9] = x9; c->x[10] = x10; c->x[22] = x22; c->sp = sp_; f_7000375430(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10];
 L_700027e634:;
+    // Set gain before starting the cue, including the first audio buffer.
+    {
+        unsigned gain=pc_bank_gain(x22);
+        if(gain!=100) {
+            Cpu volume=*c;
+            volume.sp=sp_;
+            volume.x[0]=LD64(x22+8);
+            volume.v[0]=pc_scale_gain(LD32(x22+28),gain);
+            f_70003757d0(&volume);
+        }
+    }
     { uint64_t ea = c->x[23] + 0x0ull; uint64_t v = LD64(ea); x0 = (uint64_t)(v); }
     if (((c->x[20] >> 0) & 1) == 0) { goto L_700027e644; }
     c->x[30] = 0x700027e640ull; c->x[0] = x0; c->x[8] = x8; c->x[9] = x9; c->x[10] = x10; c->x[22] = x22; c->sp = sp_; f_7000373170(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x10 = c->x[10];

@@ -8,6 +8,9 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(ROOT))
+from Source.tools.build_workspace import configure_workspace
 BUILD = ROOT / "Build"
 OUT = BUILD / "ini-config-test"
 INI = OUT / "catherine-settings.ini"
@@ -23,7 +26,7 @@ def load():
 
 def main():
     OUT.mkdir(exist_ok=True)
-    unit = next(u for u in json.loads((ROOT / "Source/build-manifest.json").read_text())["units"]
+    unit = next(u for u in configure_workspace(ROOT, json.loads((ROOT / "Source/build-manifest.json").read_text()))["units"]
                 if u["source"].endswith("/catherine_refresh.cpp"))
     command = [argument for argument in unit["command"] if argument != "-DNDEBUG"]
     subprocess.run(command[:command.index("-c")] + [str(ROOT / "Source/tools/settings_ini_check.cpp"),
@@ -31,47 +34,133 @@ def main():
     protected = {name: (BUILD / name).read_bytes() for name in ("save.dat", "catherine-settings.ini")
                  if (BUILD / name).is_file()}
     try:
+        INI.write_text("[Catherine]\n")
+        check("camera-save");check("camera-load")
+        assert load()["Catherine"].getint("CameraPreset")==2
+        assert load()["Catherine"].getint("P2CameraPreset")==1
+        for value,expected in [(None,False),("true",True),("FALSE",False),("1",True),("0",False),("bad",False),("2",False)]:
+            INI.write_text("[Catherine]\n"+("SkipStartupLogos="+value+"\n" if value is not None else ""))
+            check("skip-startup-"+str(int(expected)))
+            assert load()["Catherine"].getboolean("SkipStartupLogos")==expected
+        for mode,text in [
+            ("fps-default","[Catherine]\n"),
+            ("fps-invalid","[Catherine]\n[FPSCounter]\nPosition=9\nSize=-1\nColor=oops\nFont=\n"),
+            ("fps-custom","[Catherine]\n[FPSCounter]\nPosition=4\nSize=36\nColor=#00FFFF\nFont=Consolas\n")]:
+            INI.write_text(text);check(mode)
+            counter=load()["FPSCounter"]
+            assert counter.getint("Position")== (4 if mode=="fps-custom"else 0)
+            assert counter.get("Font")== ("Consolas"if mode=="fps-custom"else "Fraps")
+        INI.write_text("[Catherine]\n")
+        check("graphics-live-draft")
+        for value,expected in [(None,1),(0,0),(1,1),("true",1),("FALSE",0),(2,1),(-1,1),("bad",1)]:
+            INI.write_text("[Catherine]\n"+("DistortionFilter="+str(value)+"\n" if value is not None else ""))
+            check("distortion-filter-"+str(expected));assert load()["Catherine"].getboolean("DistortionFilter")==bool(expected)
+            assert "DistortionFilter: 1=original nightmare edge distortion" in INI.read_text()
+            check("distortion-filter-"+str(expected))
+        text=INI.read_text();INI.write_text("\n".join(line for line in text.splitlines() if not line.startswith("; DistortionFilter:"))+"\n")
+        check("distortion-filter-1");assert "DistortionFilter:" in INI.read_text()
+        for value,expected in [(None,0),(0,0),(1,1),("true",1),("false",0),(2,0),("bad",0)]:
+            INI.write_text("[Catherine]\n"+("Supersampling="+str(value)+"\n" if value is not None else ""))
+            check("supersampling-"+str(expected));assert load()["Catherine"].getboolean("Supersampling")==bool(expected)
+            assert "Supersampling: 0=Off (default), 1=double internal width and height" in INI.read_text()
+            check("supersampling-"+str(expected))
+        for scale,shadow,expected in [(None,None,0),("Auto",1,0),("auto",1,0),(0,1,0),(25,0,25),(50,0,50),(100,1,100),(1,1,1),(-1,1,0),(101,1,0),("bad","bad",0)]:
+            INI.write_text("[Catherine]\n"+"".join(str(key)+"="+str(value)+"\n" for key,value in [("DepthOfFieldScale",scale),("ShadowFiltering",shadow)] if value is not None))
+            sf=1 if shadow is None or shadow=="bad" else shadow
+            check(f"effect-quality-{expected}-{sf}")
+            config=load()["Catherine"];assert config["DepthOfFieldScale"]==("Auto" if expected==0 else str(expected)) and config.getboolean("ShadowFiltering")==bool(sf)
+            text=INI.read_text();assert all(key+":" in text for key in ["DepthOfFieldScale","ShadowFiltering","AnisotropicFiltering","AnisotropicFilteringLevel"])
+            check(f"effect-quality-{expected}-{sf}")
+        # Upgrade a complete older INI and repair missing quality explanations.
+        text=INI.read_text();INI.write_text("\n".join(line for line in text.splitlines() if not line.startswith(("; DepthOfFieldScale:","; ShadowFiltering:","; AnisotropicFiltering:","; AnisotropicFilteringLevel:")))+"\n")
+        check("effect-quality-0-1")
+        assert all(key+":" in INI.read_text() for key in ["DepthOfFieldScale","ShadowFiltering","AnisotropicFiltering","AnisotropicFilteringLevel"])
+        for mode,level,expected_mode,expected_level in [(None,None,1,16),(0,4,0,4),(1,2,1,2),(2,1,2,1),(2,8,2,8),(2,16,2,16),(2,32,2,32),(3,0,1,16),(-1,-5,1,16),("invalid","invalid",1,16)]:
+            INI.write_text("[Catherine]\n"+("AnisotropicFiltering="+str(mode)+"\n" if mode is not None else "")+("AnisotropicFilteringLevel="+str(level)+"\n" if level is not None else ""))
+            check(f"anisotropic-{expected_mode}-{expected_level}")
+            config=load()["Catherine"];assert config.getint("AnisotropicFiltering")==expected_mode and config.getint("AnisotropicFilteringLevel")==expected_level
+            assert "0=Off, 1=Auto (default), 2=use AnisotropicFilteringLevel" in INI.read_text()
+            check(f"anisotropic-{expected_mode}-{expected_level}")
+        for mode in [0,1,2,3,4,8,16]:
+            INI.write_text("[Catherine]\nAntiAliasing="+str(mode)+"\n")
+            check("quality-aa-"+str(mode));assert load()["Catherine"].getint("AntiAliasing")==mode
+        INI.write_text("[Catherine]\n")
+        check("pause-hud")
+        assert load()["Catherine"].getint("AspectRatio")==0
+        assert not load()["Catherine"].getboolean("BlackBarUltrawide")
+        assert "0=Auto (default), 1=16:9, 2=21:9, 3=32:9" in INI.read_text()
+        assert "BlackBarUltrawide: false (default)" in INI.read_text()
+        # Existing keys still receive their explanations when an older INI lacks them.
+        text=INI.read_text()
+        INI.write_text("\n".join(line for line in text.splitlines() if not line.startswith(("; BlackBarUltrawide:","; AspectRatio:")))+"\n")
+        check("cpu-skinning-startup")
+        assert "BlackBarUltrawide: false (default)" in INI.read_text()
+        assert "AspectRatio: 0=Auto (default)" in INI.read_text()
+        for value, code in [(None,"en-US"),("en","en-US"),("FR","fr"),("de","de"),("it","it"),("es","es"),("invalid","en-US")]:
+            INI.write_text("[Catherine]\n" + ("TextLanguage="+value+"\n" if value is not None else ""))
+            check("text-language-"+code)
+            assert load()["Catherine"]["TextLanguage"] == ("en" if code=="en-US" else code)
+            check("text-language-"+code)
+        for value, expected in [(None,8),("en",0),("fr",1),("ru",8)]:
+            INI.write_text("[Catherine]\n"+("TextLanguage="+value+"\n" if value is not None else ""))
+            check("russian-profile-"+str(expected))
+            if value is None:assert "TextLanguage" not in load()["Catherine"]
+            else:assert load()["Catherine"]["TextLanguage"]==value
+        for value, mode in [("zh-TW","zh"),("ZH-tw","zh"),("ko","ko"),("KO","ko"),(None,"zh")]:
+            INI.write_text("[Catherine]\n"+("TextLanguage="+value+"\n" if value is not None else ""))
+            check("asian-profile-"+mode)
+            assert load()["Catherine"]["TextLanguage"] == ("ko" if mode=="ko" else "zh-TW")
+        INI.write_text("[Catherine]\nTextLanguage=en\n")
+        check("japanese-profile")
+        for value, expected in [(None,0),("0",0),("Auto",0),("1",1),("2",2),("3",3),("4",0),("-1",0),("invalid",0)]:
+            INI.write_text("[Catherine]\nBlackBarUltrawide=true\n" + ("AspectRatio="+value+"\n" if value is not None else ""))
+            check("aspect-"+str(expected))
+            assert load()["Catherine"].getint("AspectRatio")==expected
+            assert load()["Catherine"].getboolean("BlackBarUltrawide")
+            check("aspect-"+str(expected))
+
+        for value, enabled in [(None, True), ("invalid", True), ("false", False), ("0", False), ("true", True), ("TRUE", True), ("1", True)]:
+            INI.write_text("[Catherine]\n" + ("Fullscreen=" + value + "\n" if value is not None else ""))
+            check("fullscreen-1" if enabled else "fullscreen-0")
+            assert load()["Catherine"].getboolean("Fullscreen") == enabled
+            check("fullscreen-1" if enabled else "fullscreen-0")
+        for value, enabled in [(None, False), ("invalid", False), ("false", False), ("0", False), ("true", True), ("TRUE", True), ("1", True)]:
+            INI.write_text("[Catherine]\nFullscreen=true\n"+("ExclusiveFullscreen="+value+"\n" if value is not None else ""))
+            check("exclusive-fullscreen-1" if enabled else "exclusive-fullscreen-0")
+            assert load()["Catherine"].getboolean("ExclusiveFullscreen")==enabled
+            check("exclusive-fullscreen-1" if enabled else "exclusive-fullscreen-0")
+        for value, enabled in [(None, False), ("invalid", False), ("false", False), ("0", False), ("true", True), ("TRUE", True), ("1", True)]:
+            INI.write_text("[Catherine]\n" + ("BlackBarUltrawide=" + value + "\n" if value is not None else ""))
+            check("black-bars-1" if enabled else "black-bars-0")
+            assert load()["Catherine"].getboolean("BlackBarUltrawide") == enabled
+            check("black-bars-1" if enabled else "black-bars-0")
+        INI.write_text("[Catherine]\nFps=40\n", encoding="utf-8")
+        check("fps-40")
+        assert load()["Catherine"]["Fps"] == "40"
+        check("fps-40")
         for value, enabled in [(None, False), ("invalid", False), ("false", False), ("0", False), ("true", True), ("TRUE", True), ("1", True)]:
             INI.write_text("[Catherine]\n" + ("devmenu=" + value + "\n" if value is not None else ""))
             check("dev-opt-in" if enabled else "dev-default-off")
             assert load()["Catherine"].getboolean("devmenu") == enabled
         for value, expected in (("", 0), ("Auto", 0), ("AUTO", 0), ("0", 0),
                                 ("2048", 2048), ("4096", 4096), ("8192", 8192),
-                                ("Original", 2048), ("invalid", 0), ("16384", 0), ("-1", 0)):
+                                ("Original", 2048), ("invalid", 0), ("16384", 16384), ("-1", 0)):
             INI.write_text("[Catherine]\n" + ("ShadowResolution=" + value + "\n" if value else ""))
             check("shadow-resolution-" + str(expected))
             assert load()["Catherine"]["ShadowResolution"] == (str(expected) if expected else "Auto")
             check("shadow-resolution-" + str(expected))
-        for text, expected in (("", True), ("true", True), ("TRUE", True),
-                               ("1", True), ("false", False), ("FALSE", False),
-                               ("0", False), ("invalid", True)):
-            INI.write_text("[Catherine]\n" + ("NativeGpuSkinning=" + text + "\n" if text else ""))
-            check("native-skinning-" + str(int(expected)))
-            assert load()["Catherine"].getboolean("NativeGpuSkinning", fallback=True) == expected
-            if expected:
-                assert not load()["Catherine"].get("NativeGpuSkinning")
-                assert "; NativeGpuSkinning=false" in INI.read_text()
-            check("native-skinning-" + str(int(expected)))
-        # First launch supplies the commented switch; subsequent launches leave
-        # an already documented default INI alone, including personal comments.
-        INI.write_text("[Catherine]\n")
-        check("native-skinning-startup")
-        text = INI.read_text()
-        assert "; Uncomment this line to disable GPU skinning (restart required):\n; NativeGpuSkinning=false" in text
-        assert not load()["Catherine"].get("NativeGpuSkinning")
-        text += "\n; personal note kept on launch\n"
-        INI.write_text(text)
-        unchanged = INI.read_bytes()
-        check("native-skinning-startup")
-        assert INI.read_bytes() == unchanged
-        # The documented edit must really activate CPU skinning and survive save.
-        INI.write_text(text.replace("; NativeGpuSkinning=false", "NativeGpuSkinning=false", 1))
-        check("native-skinning-0")
-        assert not load()["Catherine"].getboolean("NativeGpuSkinning")
-        # A comment in a different section does not document [Catherine].
-        INI.write_text("[Catherine]\n[Game]\n; NativeGpuSkinning=false\n")
-        check("native-skinning-startup")
-        assert "; NativeGpuSkinning=false" in INI.read_text().split("[Game]")[0]
+        # Legacy toggle values can never re-enable GPU skinning, and saving
+        # settings removes both the old key and its commented instructions.
+        for old in ('true','false','1','0','invalid'):
+            INI.write_text('[Catherine]\nNativeGpuSkinning='+old+'\n')
+            check('cpu-skinning')
+            assert 'nativegpuskinning' not in INI.read_text().lower()
+        INI.write_text('[Catherine]\n; NativeGpuSkinning=false\n')
+        check('cpu-skinning-startup')
+        assert 'nativegpuskinning' not in INI.read_text().lower()
+        INI.write_text('[Catherine]\n');check('cpu-skinning-startup')
+        text=INI.read_text()+'\n; personal note kept on launch\n';INI.write_text(text);unchanged=INI.read_bytes()
+        check('cpu-skinning-startup');assert INI.read_bytes()==unchanged
         check("upscale-policy")
         for value in range(5):
             INI.write_text(f"[Catherine]\nInternalUpscaling={value}\n")
@@ -165,11 +254,13 @@ Brightness=200
 vOiCeLaNgUaGe=1
 """)
         check("check-invalid")
-        check("intro-first")
-        check("intro-repeat")
-        assert load()["Progress"]["BabelIntroSeen"] == "true"
-        assert load()["Progress"]["ColosseumIntroSeen"] == "true"
-        assert load()["Progress"]["JokerIntroSeen"] == "true"
+        INI.write_text(INI.read_text(encoding="utf-8") +
+                       "\n[Progress]\nBabelIntroSeen=true\nColosseumIntroSeen=true\nJokerIntroSeen=true\n",
+                       encoding="utf-8")
+        check("intro-legacy")
+        assert "Progress" not in load()
+        check("intro-native")
+        assert "Progress" not in load()
 
 
         if all(name in protected for name in ("save.dat", "catherine-settings.ini")):
@@ -189,9 +280,9 @@ vOiCeLaNgUaGe=1
             data_ini = Path(directory) / "catherine-settings.ini"
             data_ini.write_text("[Catherine]\nNativeGpuSkinning=false\nInternalUpscaling=4\n", encoding="utf-8")
             environment = dict(os.environ, RECOMPLAUNCHER_DATA=directory)
-            for mode in ("native-skinning-0", "upscale-4"):
+            for mode in ("cpu-skinning", "upscale-4"):
                 subprocess.run([str(EXE), mode], cwd=OUT, env=environment, check=True, timeout=15)
-            assert "NativeGpuSkinning=false" in data_ini.read_text(encoding="utf-8")
+            assert "NativeGpuSkinning" not in data_ini.read_text(encoding="utf-8")
             assert INI.read_bytes() == ordinary_ini
         print("Launcher data path keeps settings isolated, including Unicode and spaces.")
     finally:

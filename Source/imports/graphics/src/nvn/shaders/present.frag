@@ -5,13 +5,16 @@
 // This implementation uses a bounded eight-texel span and contrast rejection.
 layout(set = 0, binding = 0) uniform sampler2D src;
 layout(set = 0, binding = 2) uniform sampler2D dev_ui;
+layout(set = 0, binding = 3) uniform sampler2D fps_ui;
 layout(set = 0, binding = 1) uniform Overlay { vec4 shape[32]; } ov;
 layout(push_constant) uniform P {
     vec4 rot;     // mat2 columns
     vec4 off;     // rotation offset, overlay count, upright target aspect ratio
     vec4 box;     // upright destination rectangle
     vec4 crop;    // source rectangle in normalized texture coordinates
-    vec4 aa;  // source texel width/height, FXAA enabled, reserved
+    vec4 aa;  // source texel width/height, FXAA enabled, DEV overlay visible
+    vec4 fps_box;
+    vec4 fps_uv;
 } p;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 color;
@@ -61,9 +64,32 @@ void main() {
         if (d < s.z) c = mix(c, vec3(1.0), s.w);
         else if (d < s.z + 0.005) c = mix(c, vec3(1.0), min(1.0, s.w * 3.0));
     }
-    if (p.aa.w > 0.5 && all(greaterThanEqual(b, vec2(0.0))) && all(lessThanEqual(b, vec2(1.0)))) {
-        vec4 menu = texture(dev_ui, b);
+    if (p.aa.w > 0.5) {
+        // Match content_pointer's centered 1920x1080 canvas in the upright
+        // client area, independently of the game/movie's crop or aspect.
+        const float menu_aspect = 1920.0 / 1080.0;
+        vec2 menu_scale = max(vec2(p.off.w / menu_aspect, menu_aspect / p.off.w), vec2(1.0));
+        vec2 menu_uv = (up - 0.5) * menu_scale + 0.5;
+        bool inside_menu = all(greaterThanEqual(menu_uv, vec2(0.0))) &&
+                           all(lessThan(menu_uv, vec2(1.0)));
+        // Continue the canvas backdrop into the margins without stretching UI.
+        vec4 menu = inside_menu ? texture(dev_ui, menu_uv) : vec4(0.0, 0.0, 0.0, 128.0 / 255.0);
         c = menu.rgb + c * (1.0-menu.a);
+    }
+    if(p.fps_uv.z>0.0){
+        vec2 size=p.fps_uv.zw;
+        vec2 at=(up-vec2(0.5-size.x*0.5,0.965-size.y))/size;
+        if(all(greaterThanEqual(at,vec2(0.0)))&&all(lessThan(at,vec2(1.0)))){
+            vec4 notice=texture(dev_ui,at);
+            c=notice.rgb+c*(1.0-notice.a);
+        }
+    }
+    if(p.fps_box.z>0.0 && p.fps_box.w>0.0){
+        vec2 counter_uv=(up-p.fps_box.xy)/p.fps_box.zw;
+        if(all(greaterThanEqual(counter_uv,vec2(0.0)))&&all(lessThan(counter_uv,vec2(1.0)))){
+            vec4 counter=texture(fps_ui,counter_uv*p.fps_uv.xy);
+            c=counter.rgb+c*(1.0-counter.a);
+        }
     }
     color = vec4(c, 1.0);
 }

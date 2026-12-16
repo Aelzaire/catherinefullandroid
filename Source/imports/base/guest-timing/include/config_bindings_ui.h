@@ -4,6 +4,7 @@ enum CatherineBindingRowKind {
     CATHERINE_BINDING_KEY,
     CATHERINE_BINDING_PAD,
     CATHERINE_BINDING_MOVEMENT,
+    CATHERINE_BINDING_CAMERA,
     CATHERINE_BINDING_SWAP,
     CATHERINE_BINDING_RESET_KEYBOARD,
     CATHERINE_BINDING_RESET_CONTROLLER
@@ -14,11 +15,12 @@ typedef struct {
     const char *label;
 } CatherineBindingRow;
 
-enum { CATHERINE_BINDING_VISIBLE = 8, CATHERINE_BINDING_KEYBOARD_ROWS = 17,
+enum { CATHERINE_BINDING_VISIBLE = 8, CATHERINE_BINDING_KEYBOARD_ROWS = 18,
        CATHERINE_BINDING_CONTROLLER_ROWS = 14 };
 
 static const CatherineBindingRow catherine_keyboard_rows[] = {
     {CATHERINE_BINDING_MOVEMENT, 0, "Movement"},
+    {CATHERINE_BINDING_CAMERA, 0, "Camera"},
     {CATHERINE_BINDING_KEY, 0, "Grab / Talk / Select"},
     {CATHERINE_BINDING_KEY, 1, "Drop / Cancel"},
     {CATHERINE_BINDING_KEY, 2, "Open Phone / Apply"},
@@ -96,8 +98,7 @@ static inline void catherine_binding_scroll_to(CatherineBindingFocus *focus, uns
 static inline void catherine_binding_move(CatherineBindingFocus *focus, unsigned direction) {
     if (direction >= 2) {
         if (focus->footer) {
-            if (direction == 2) focus->footer = focus->footer == 2 ? 1 : 3;
-            else focus->footer = focus->footer == 3 ? 1 : 2;
+            focus->footer = focus->footer == 2 ? 1 : 2;
         }
         else focus->column = direction == 2 ? 0 : 1;
     } else if (focus->footer) {
@@ -106,7 +107,7 @@ static inline void catherine_binding_move(CatherineBindingFocus *focus, unsigned
         if (focus->row[focus->column]) --focus->row[focus->column];
     } else if (focus->row[focus->column] + 1 < catherine_binding_rows(focus->column)) {
         ++focus->row[focus->column];
-    } else focus->footer = 3;
+    } else focus->footer = 2;
     catherine_binding_scroll(focus);
 }
 

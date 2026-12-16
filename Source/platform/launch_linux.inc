@@ -1,3 +1,4 @@
+#include <dirent.h>
 #include "asset_pak.h"
 #include "asset_setup_window_linux.h"
 #include "renderer_defaults.h"
@@ -11,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 
@@ -24,8 +26,9 @@ static const unsigned char catherine_asset_setup_start[1], catherine_asset_setup
 extern const unsigned char catherine_asset_setup_start[], catherine_asset_setup_end[];
 #endif
 
-static int prepare_only;
-static char *game_source, *update_source;
+extern const char* catherine_app_version(void);
+static int prepare_only, download_russian;
+static char *game_source, *update_source, *keys_source, *requested_pack;
 
 static int asset_setup_error(const char *message) {
     fprintf(stderr, "%s\n", message);
@@ -77,11 +80,11 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
         return asset_tool_error("Could not unpack the embedded asset installer.");
     }
 
-    int events[2] = {-1, -1};
+    int events[2] = {-1, -1}, controls[2] = {-1, -1};
     if (progress_arg && !pipe(events)) {
-        if (fcntl(events[0], F_SETFL, O_NONBLOCK) < 0) {
-            close(events[0]);
-            close(events[1]);
+        if (fcntl(events[0], F_SETFL, O_NONBLOCK) < 0 ||
+            socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, controls) < 0) {
+            close(events[0]);close(events[1]);
             events[0] = events[1] = -1;
         }
     }
@@ -90,7 +93,7 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
     pid_t parent = getpid();
     pid_t child = fork();
     if (child < 0) {
-        if (events[0] >= 0) { close(events[0]); close(events[1]); }
+        if (events[0] >= 0) { close(events[0]); close(events[1]);close(controls[0]);close(controls[1]); }
         unlink(installer);
         rmdir(temporary);
         return asset_tool_error("Could not start the embedded asset tool.");
@@ -99,7 +102,9 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
         // Cancelling launcher setup must not leave the embedded installer running.
         if (prepare_only && (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent)) _exit(127);
         if (events[0] >= 0) {
-            close(events[0]);
+            close(events[0]);close(controls[1]);
+            if (dup2(controls[0], STDIN_FILENO) < 0) _exit(127);
+            if (controls[0] != STDIN_FILENO) close(controls[0]);
             if (dup2(events[1], STDOUT_FILENO) < 0) _exit(127);
             if (events[1] != STDOUT_FILENO) close(events[1]);
         }
@@ -110,8 +115,8 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
     int status;
     pid_t result;
     if (events[0] >= 0) {
-        close(events[1]);
-        result = catherine_monitor_setup(child, events[0], &status);
+        close(events[1]);close(controls[0]);
+        result = catherine_monitor_setup(child, events[0], controls[1], &status);
     } else {
         do { result = waitpid(child, &status, 0); } while (result < 0 && errno == EINTR);
     }
@@ -122,10 +127,10 @@ static int run_asset_tool(const char *root, char **args, char **progress_arg) {
     return WEXITSTATUS(status);
 }
 
-static int run_asset_setup(const char *root, char **argv) {
+static int run_asset_setup(const char *root, char **argv, char *install_root) {
 #if defined(__ANDROID__)
     // The .NET asset installer cannot run on Android. Build assets.pak with the PC release and copy it here.
-    (void)argv;
+    (void)argv; (void)install_root;
     char message[1024];
     snprintf(message, sizeof message,
              "assets.pak with Vulkan shaders was not found.\n\nRun the PC version's setup once with your Switch dump, "
@@ -133,25 +138,45 @@ static int run_asset_setup(const char *root, char **argv) {
     return asset_setup_error(message);
 #endif
     const char *hidden = getenv("NX_HEADLESS");
-    int headless = prepare_only || (hidden && !strcmp(hidden, "1"));
-    char *args[16] = {NULL, "--root", (char *)root};
+    int headless = prepare_only || game_source || (hidden && !strcmp(hidden, "1"));
+    char *args[28] = {NULL, "--root", (char *)root};
     int count = 3;
-    if (game_source) { args[count++] = "--scan"; args[count++] = game_source; }
-    if (update_source) { args[count++] = "--scan"; args[count++] = update_source; }
+    if (!headless && !getenv("CATHERINE_UPDATE_RESTARTED") && !getenv("CATHERINE_SKIP_UPDATE_CHECK")) {
+        args[count++]="--update-version"; args[count++]=(char*)catherine_app_version();
+        args[count++]="--update-root"; args[count++]=install_root;
+    }
+    unsetenv("CATHERINE_UPDATE_RESTARTED");
+    if(requested_pack){args[count++]="--pack";args[count++]=requested_pack;}
+    if (game_source) { args[count++] = "--container-game"; args[count++] = game_source; }
+    if (update_source) { args[count++] = "--container-update"; args[count++] = update_source; }
+    if (keys_source) { args[count++] = "--keys"; args[count++] = keys_source; }
+    if (prepare_only && download_russian) args[count++] = "--download-russian";
     if (prepare_only) { args[count++] = "--packed"; args[count++] = "--launcher-progress"; }
     char **progress_arg = &args[count];
     if (headless) args[count++] = "--headless";
     int status = run_asset_tool(root, args, !headless && (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY"))
                                             ? progress_arg : NULL);
     if (prepare_only) return status;
+    if (status == 2) return 0; // User closed/cancelled setup.
     if (status == 127)
         return asset_setup_error("The asset installer stopped unexpectedly. See assets-errors.log.");
     if (status == 3)
         return asset_setup_error("Asset setup failed. Install KDialog or Zenity for desktop prompts and see assets-errors.log.");
+    if(status==4){
+        char updated[4096];if(snprintf(updated,sizeof updated,"%s/catherine",install_root)>=(int)sizeof updated)return asset_setup_error("The updated executable path is too long.");
+        setenv("CATHERINE_UPDATE_RESTARTED","1",1);execv(updated,argv);
+        return asset_setup_error("The update was installed. Restart Catherine to play.");
+    }
     if (status != 0) return status;
     if (!setenv("CATHERINE_ASSET_SETUP_RESTART", "1", 1))
         execv("/proc/self/exe", argv);
     return asset_setup_error("Assets were installed. Start Catherine again to play.");
+}
+
+static char* find_auto_asset_pack(const char* root) {
+    const char* names[]={"assets.pak","assets-jpn.pak","assets-asian.pak","assets-russian.pak"};
+    for(unsigned i=0;i<4;++i){char path[4096];struct stat info;if(snprintf(path,sizeof path,"%s/%s",root,names[i])<(int)sizeof path&&!stat(path,&info)&&S_ISREG(info.st_mode))return strdup(path);}
+    return NULL;
 }
 
 int main(int argc, char **argv) {
@@ -194,7 +219,40 @@ int main(int argc, char **argv) {
     executable[length] = 0;
     *strrchr(executable, '/') = 0;
 #endif
+    int japanese_profile=0,asian_profile=0,russian_profile=0,profile_selected=0;
+    for(int i=1;i<argc;++i)if(!strcmp(argv[i],"--profile")){
+        if(profile_selected||++i>=argc||(strcmp(argv[i],"western")&&strcmp(argv[i],"japanese")&&strcmp(argv[i],"asian")&&strcmp(argv[i],"russian")))return asset_setup_error("Use --profile western, --profile japanese --profile asian or --profile russian.");
+        profile_selected=1;japanese_profile=!strcmp(argv[i],"japanese");asian_profile=!strcmp(argv[i],"asian");russian_profile=!strcmp(argv[i],"russian");
+    }
+    char install_root[4096];
+    strcpy(install_root, executable);
     const char *requested_data = getenv("RECOMPLAUNCHER_DATA");
+    int explicit_pack = 0;
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "--assets-pak")) explicit_pack = 1;
+    if ((!requested_data || !*requested_data) && !explicit_pack) {
+        char candidate[4096];
+        struct stat info;
+        if (snprintf(candidate, sizeof candidate, "%s/assets.pak", executable) < (int)sizeof candidate &&
+            (stat(candidate, &info) || !S_ISREG(info.st_mode)) &&
+            snprintf(candidate, sizeof candidate, "%s/recompdata/assets.pak", executable) < (int)sizeof candidate &&
+            !stat(candidate, &info) && S_ISREG(info.st_mode)) {
+            *strrchr(candidate, '/') = 0;
+            if (setenv("RECOMPLAUNCHER_DATA", candidate, 1)) return 2;
+            requested_data = getenv("RECOMPLAUNCHER_DATA");
+        }
+    }
+    if((!requested_data||!*requested_data)&&!profile_selected){char current[4096];if(getcwd(current,sizeof current)){char* found=find_auto_asset_pack(current);if(found){free(found);if(setenv("RECOMPLAUNCHER_DATA",current,1))return 2;requested_data=getenv("RECOMPLAUNCHER_DATA");}}}
+    char primary_pack[4096];struct stat primary_info;long long primary_bytes=0;
+    if(snprintf(primary_pack,sizeof primary_pack,"%s/assets.pak",requested_data&&*requested_data?requested_data:executable)<(int)sizeof primary_pack&&!stat(primary_pack,&primary_info))primary_bytes=primary_info.st_size;
+    int primary_profile=profile_selected&&primary_bytes?asset_pak_probe_profile(NULL,primary_pack):0;
+    int requested_profile=japanese_profile?1:asian_profile?2:russian_profile?3:0;
+    int separate_profile=profile_selected&&requested_profile!=primary_profile;
+    if(separate_profile){
+        char selected[4096];
+        if(snprintf(selected,sizeof selected,"%s/%s",requested_data&&*requested_data?requested_data:executable,japanese_profile?"Japanese":asian_profile?"Asian":russian_profile?"Russian":"Western")>=(int)sizeof selected||(mkdir(selected,0700)&&errno!=EEXIST)||setenv("RECOMPLAUNCHER_DATA",selected,1))return asset_setup_error("Could not create the selected profile data folder.");
+        requested_data=getenv("RECOMPLAUNCHER_DATA");
+    }
     if (requested_data && *requested_data) {
         char *data = realpath(requested_data, NULL);
         struct stat info;
@@ -219,19 +277,24 @@ int main(int argc, char **argv) {
     char *pack = NULL;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--prepare")) continue;
+        if (prepare_only && !strcmp(argv[i], "--download-russian")) {download_russian=1;continue;}
+        if (!strcmp(argv[i], "--profile")) {++i;continue;}
         char **destination = NULL;
         const char *value = NULL;
         if (!strncmp(argv[i], "--game=", 7)) { destination = &game_source; value = argv[i] + 7; }
         else if (!strncmp(argv[i], "--update=", 9)) { destination = &update_source; value = argv[i] + 9; }
-        else if (!strcmp(argv[i], "--game") || !strcmp(argv[i], "--update")) {
-            destination = !strcmp(argv[i], "--game") ? &game_source : &update_source;
+        else if (!strncmp(argv[i], "--keys=", 7)) { destination = &keys_source; value = argv[i] + 7; }
+        else if (!strcmp(argv[i], "--game") || !strcmp(argv[i], "--update") || !strcmp(argv[i], "--keys")) {
+            destination = !strcmp(argv[i], "--game") ? &game_source : !strcmp(argv[i], "--update") ? &update_source : &keys_source;
             if (++i < argc) value = argv[i];
         }
         if (destination) {
-            struct stat info;
-            if (*destination || !value || !*value || !(*destination = realpath(value, NULL)) ||
-                stat(*destination, &info) || !S_ISDIR(info.st_mode))
-                return asset_setup_error("The supplied game or update folder does not exist or cannot be read.");
+            if(destination==&update_source && value && !*value)continue;
+            if (*destination || !value || !*value)
+                return asset_setup_error("Use --game=FILE.nsp (or .xci), --keys=KEYS_FILE and optionally --update=FILE.nsp.");
+            *destination=realpath(value,NULL);
+            if(!*destination){if(*value=='/')*destination=strdup(value);else{char cwd[4096];if(!getcwd(cwd,sizeof cwd))return 2;size_t length=strlen(cwd)+strlen(value)+2;*destination=malloc(length);if(*destination)snprintf(*destination,length,"%s/%s",cwd,value);}}
+            if(!*destination)return asset_setup_error("Could not resolve the supplied installation file path.");
             continue;
         }
         if (!strcmp(argv[i], "--assets-pak") && !pack && i + 1 < argc) {
@@ -250,25 +313,24 @@ int main(int argc, char **argv) {
             }
             target = number;
         } else {
-            fputs("Usage: catherine [--prepare] [--game=FOLDER] [--update=FOLDER] [--assets-pak PATH] [--dev-menu | --dev-level ID]\n", stderr);
+            fputs("Usage: catherine [--prepare] [--game=FILE.nsp] [--keys=KEYS_FILE] [--update=FILE.nsp] [--assets-pak PATH] [--dev-menu | --dev-level ID]\n", stderr);
             return 2;
         }
     }
 
-    if (prepare_only && (target || menu || pack))
-        return asset_setup_error("--prepare cannot be combined with developer or shared-pack options.");
+    if (prepare_only && (target || menu))
+        return asset_setup_error("--prepare cannot be combined with developer options.");
+    if((japanese_profile||asian_profile||russian_profile)&&separate_profile&&!pack){char selected[4096];if(snprintf(selected,sizeof selected,"%s/%s",executable,japanese_profile?"assets-jpn.pak":asian_profile?"assets-asian.pak":"assets-russian.pak")>=(int)sizeof selected)return asset_setup_error("The package path is too long.");pack=strdup(selected);if(!pack)return 2;}
+    if(!profile_selected&&!pack)pack=find_auto_asset_pack(executable);
+    requested_pack=pack?strdup(pack):NULL;
     if (chdir(executable)) { perror("Could not enter the game data directory"); return 2; }
-    if (prepare_only) return run_asset_setup(executable, argv);
+    if (prepare_only) return run_asset_setup(executable, argv, install_root);
 
     int restarted = getenv("CATHERINE_ASSET_SETUP_RESTART") != NULL;
     unsetenv("CATHERINE_ASSET_SETUP_RESTART");
-    char recovery[4096];
-    int recovery_length = snprintf(recovery, sizeof recovery, "%s/assets.pak.shader-update", executable);
-    if (!pack && !restarted && recovery_length < (int)sizeof recovery && !access(recovery, F_OK))
-        return run_asset_setup(executable, argv);
-
-    if (!pack && !restarted && catherine_alt_build_mode()) return run_asset_setup(executable, argv);
-
+    // Region identification and missing-shader preparation happen before the
+    // global reader opens the archive, including for explicitly supplied packs.
+    if(!restarted)return run_asset_setup(executable, argv, install_root);
     int packed = pack ? asset_pak_initialize_from_native_path(pack) : asset_pak_initialize();
     int has_shaders = packed == 1 && asset_pak_contains("spirv/results.tsv");
     int supplied = pack != NULL;
@@ -279,7 +341,6 @@ int main(int argc, char **argv) {
         return asset_setup_error(message);
     }
     if (!has_shaders) {
-        if (!supplied && !restarted) return run_asset_setup(executable, argv);
         return asset_setup_error("Catherine requires an assets.pak containing the Vulkan shaders.");
     }
 #if defined(__ANDROID__)

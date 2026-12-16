@@ -1,3 +1,5 @@
+#include "C:/catherine/recomp/Source/platform/screenshot.h"
+#include "C:/catherine/recomp/Source/platform/performance_control.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -34,15 +36,24 @@
 #include "guest_host.h"
 #include "keyboard_mouse_policy.h"
 #include "player_input_policy.h"
+#include "menu_navigation_policy.h"
 #include "catherine_settings_win.h"
 #include "catherine_resolution_live.h"
+#include "catherine_window_size.h"
 #include "catherine_refresh.h"
 #include "window_area_title.h"
+#include "render_status.h"
+#ifdef CATHERINE_CPU_DISPATCH
+#include "C:/catherine/recomp/Source/native-renderer/cpu_dispatch.h"
+#endif
 #include "config_pc_host.h"
+#include "graphics_menu_settings.h"
 #include "controller_tutorial_audio.h"
+#include "pc_live_language_assets.h"
 #include "controller_prompt_policy.h"
 extern "C" int catherine_dev_overlay_visible();
-extern "C" void catherine_linux_freeze_saves();
+extern "C" void catherine_freeze_saves();
+extern "C" int catherine_menu_cursor_visible(void);
 
 
 namespace {
@@ -77,10 +88,12 @@ std::atomic<uint64_t> presented_frames{0};
 struct WindowMode {
     bool fullscreen;
     int height;
+    bool exclusive=false;
     bool operator==(const WindowMode&) const=default;
 };
 struct WindowPreview {
     WindowMode original,requested;
+    catherine::HostSettings original_graphics;
     uint64_t deadline,generation=0;
     int state=1;
 };
@@ -90,24 +103,62 @@ std::optional<WindowMode> draft_mode, queued_mode;
 std::optional<WindowPreview> preview;
 constexpr int window_heights[]{0,720,1080,1440,2160};
 
+struct OutputRefresh {
+    SDL_Rect bounds;
+    int hz;
+};
+std::vector<OutputRefresh> wayland_refresh_rates;
+
+void probe_wayland_refresh_rates() {
+    if (std::getenv("SDL_VIDEODRIVER") || !std::getenv("WAYLAND_DISPLAY") ||
+        !std::getenv("DISPLAY")) return;
+    const bool initialized=SDL_VideoInit("wayland")==0;
+    // SDL2 compatibility layers can retain the explicit driver as an override hint.
+    SDL_ResetHint(SDL_HINT_VIDEODRIVER);
+    if (!initialized) return;
+    for (int i=0;i<SDL_GetNumVideoDisplays();++i) {
+        SDL_Rect bounds{};
+        SDL_DisplayMode mode{};
+        if (SDL_GetDisplayBounds(i,&bounds)==0 && SDL_GetCurrentDisplayMode(i,&mode)==0 &&
+            mode.refresh_rate>0)
+            wayland_refresh_rates.push_back({bounds,mode.refresh_rate});
+    }
+    SDL_VideoQuit();
+}
+
 catherine::HostDisplay display_mode(int index) {
     SDL_DisplayMode mode{};
     if (SDL_GetCurrentDisplayMode(index,&mode)!=0) return {};
-    return {mode.w,mode.h,mode.refresh_rate>0?mode.refresh_rate:60};
-}
-
-int launch_display() {
-    int x=0,y=0;
-    SDL_GetGlobalMouseState(&x,&y);
-    const SDL_Point pointer{x,y};
-    const int display=SDL_GetPointDisplayIndex(&pointer);
-    return display>=0?display:0;
-}
-
-int auto_window_height(int display) {
+    int hz=mode.refresh_rate>0?mode.refresh_rate:60;
     SDL_Rect bounds{};
-    if (SDL_GetDisplayBounds(display,&bounds)!=0) return 720;
-    return std::min(bounds.h,bounds.w*9/16)*3/4;
+    if (SDL_GetDisplayBounds(index,&bounds)==0) {
+        // XWayland can report a synthetic 60 Hz even on high-refresh outputs.
+        // Only substitute metadata when the output geometry matches uniquely.
+        const OutputRefresh* matched=nullptr;
+        for (const auto& output:wayland_refresh_rates) {
+            if (!SDL_RectEquals(&bounds,&output.bounds)) continue;
+            if (matched) {matched=nullptr;break;}
+            matched=&output;
+        }
+        if (matched) hz=matched->hz;
+    }
+    return {mode.w,mode.h,hz};
+}
+
+catherine::WindowClientSize window_client_size(int display,int requested_height=0) {
+    SDL_Rect bounds{};
+    if (SDL_GetDisplayBounds(display,&bounds)!=0) return {1280,720};
+    const unsigned aspect_mode=catherine::host_settings().aspect_ratio;
+    const auto client=catherine::window_client_size(bounds.w,bounds.h,aspect_mode?0:requested_height,aspect_mode);
+    SDL_Rect usable{};
+    if (SDL_GetDisplayUsableBounds(display,&usable)!=0 || usable.w<=0 || usable.h<=0)
+        return client;
+    // Fit both dimensions as on Windows, preserving the requested picture shape.
+    const auto width_limited_height=uint64_t(usable.w)*client.height/client.width;
+    const unsigned maximum_height=std::min(uint64_t(usable.h),width_limited_height);
+    if (maximum_height && client.height>maximum_height)
+        return catherine::window_client_size(bounds.w,bounds.h,maximum_height,aspect_mode);
+    return client;
 }
 
 void center_window(int display) {
@@ -126,6 +177,7 @@ void update_window_title(uint64_t now) {
     if (now-last<1000) return;
     const uint64_t frames=presented_frames.load(std::memory_order_relaxed);
     const double fps=double(frames-last_frames)*1000/double(now-last);
+    catherine::render_status::fps.store(unsigned(fps+.5),std::memory_order_relaxed);
     last=now;
     last_frames=frames;
 
@@ -137,9 +189,22 @@ void update_window_title(uint64_t now) {
     const std::string area(wide_area.begin(),wide_area.end());
     const int limit=catherine_requested_refresh_rate();
     const std::string cap=limit?std::to_string(limit):"Unlimited";
-    char title[256];
-    std::snprintf(title,sizeof title,"%s%s%s  -  %.1f FPS  -  Cap %s",nx::game::kInfo.title,
-                  area.empty()?"":"  -  ",area.c_str(),fps,cap.c_str());
+    static const char* cpu_mode=[] {
+#ifdef CATHERINE_CPU_DISPATCH
+        catherine_cpu_kernels();
+        return catherine_cpu_selected==2?"[AVX2]":"[AVX]";
+#else
+        return "[AVX2]";
+#endif
+    }();
+    const char* version=catherine::app_version::label();
+    const auto wide_voice=catherine::window_area::voice_label(reader,catherine_regional_text_language());
+    const std::string voice(wide_voice.begin(),wide_voice.end());
+    char title[320];
+    std::snprintf(title,sizeof title,"%s%s%s  -  %.1f FPS  -  Cap %s  -  %s %s%s",nx::game::kInfo.title,
+                  area.empty()?"":"  -  ",area.c_str(),fps,cap.c_str(),cpu_mode,version,voice.c_str());
+    if(const auto* message=catherine::profile::status();*message)
+        SDL_strlcat(title,(std::string(" - ")+message).c_str(),sizeof title);
     SDL_SetWindowTitle(window,title);
 #if defined(__ANDROID__)
     const unsigned underruns=audio_underruns.exchange(0,std::memory_order_relaxed);
@@ -147,23 +212,32 @@ void update_window_title(uint64_t now) {
 #endif
 }
 
+uint64_t request_window_resolution(catherine::HostDisplay display,WindowMode mode) {
+    const unsigned target=catherine::display_render_height(display,mode.fullscreen,mode.height);
+    int width=0,height=0;
+    SDL_Vulkan_GetDrawableSize(window,&width,&height);
+    if (width<=0 || height<=0) return 0;
+    const unsigned render_width=catherine_resolution_window_width(target,width,height);
+    if (target==catherine_resolution_applied_height() && render_width==catherine_resolution_applied_width())
+        return 0;
+    return catherine_resolution_request_size(render_width,target);
+}
+
 bool set_window_mode(WindowMode mode,uint64_t& generation) {
 #if defined(__ANDROID__)
-    mode.fullscreen=true;mode.height=0;
+    mode.fullscreen=true;mode.exclusive=false;mode.height=0;
 #endif
-    if (mode.fullscreen!=active_mode.fullscreen &&
-        SDL_SetWindowFullscreen(window,mode.fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0)!=0) return false;
+    if ((mode.fullscreen!=active_mode.fullscreen || mode.exclusive!=active_mode.exclusive) &&
+        SDL_SetWindowFullscreen(window,mode.fullscreen?(mode.exclusive?SDL_WINDOW_FULLSCREEN:SDL_WINDOW_FULLSCREEN_DESKTOP):0)!=0) return false;
     if (!mode.fullscreen) {
-        const int height=mode.height?mode.height:auto_window_height(SDL_GetWindowDisplayIndex(window));
-        SDL_SetWindowSize(window,height*16/9,height);
+        const auto client=window_client_size(SDL_GetWindowDisplayIndex(window),mode.height);
+        SDL_SetWindowSize(window,client.width,client.height);
         if (!mode.height) center_window(SDL_GetWindowDisplayIndex(window));
     }
     active_mode=mode;
     const auto display=display_mode(SDL_GetWindowDisplayIndex(window));
     catherine::update_display_mode(display);
-    const unsigned target=catherine::display_render_height(display,mode.fullscreen,mode.height);
-    if (target!=catherine_resolution_applied_height())
-        generation=catherine_resolution_request(target);
+    generation=request_window_resolution(display,mode);
     return true;
 }
 
@@ -184,10 +258,13 @@ int window_setting(unsigned field,int change,catherine::HostSettings config) {
     const WindowMode selected=draft_mode.value_or(active_mode);
     switch (field) {
     case PC_DISCARD_DRAFT: draft_mode.reset();return 1;
-    case PC_MODE:
-        if (!change) return selected.fullscreen;
-        draft_mode=WindowMode{!selected.fullscreen,selected.height};
+    case PC_MODE: {
+        const unsigned current=selected.fullscreen?(selected.exclusive?2u:1u):0u;
+        if(!change)return int(current);
+        const unsigned next=change>=100?unsigned(std::clamp(change-100,0,2)):(current+3+(change<0?-1:1))%3;
+        draft_mode=WindowMode{next!=0,selected.height,next==2};
         return 1;
+    }
     case PC_RESOLUTION: {
         if (selected.fullscreen) return change?0:5;
         int index=(std::find(std::begin(window_heights),std::end(window_heights),selected.height)-std::begin(window_heights))%5;
@@ -197,10 +274,11 @@ int window_setting(unsigned field,int change,catherine::HostSettings config) {
         return 1;
     }
     case PC_APPLY:
-        if (!change) return selected!=active_mode;
+        if (!change) return selected!=active_mode || catherine::graphics_settings_pending();
         if (preview) return 0;
-        if (selected==active_mode) return 1;
-        preview=WindowPreview{active_mode,selected,SDL_GetTicks64()+15000};
+        if (selected==active_mode && !catherine::graphics_settings_pending()) return 1;
+        preview=WindowPreview{active_mode,selected,catherine::active_graphics_settings(),SDL_GetTicks64()+15000};
+        catherine::apply_graphics_settings();
         draft_mode.reset();
         return 1;
     default: break;
@@ -214,10 +292,11 @@ int window_setting(unsigned field,int change,catherine::HostSettings config) {
     bool saved=false;
     if (field==PC_KEEP && ready) {
         config.fullscreen=preview->requested.fullscreen;
+        config.exclusive_fullscreen=preview->requested.exclusive;
         config.window_height=preview->requested.height;
         saved=catherine::store_host_settings(config);
     }
-    if (!saved) queued_mode=preview->original;
+    if (!saved) {catherine::restore_graphics_settings(preview->original_graphics);queued_mode=preview->original;}
     preview.reset();
     return saved || field==PC_REVERT;
 }
@@ -225,6 +304,7 @@ std::atomic<bool> hide_cursor{false};
 std::atomic<unsigned> binding_player{0}, input_layout{0}, raw_key{0}, keyboard_glyph_player{0};
 std::atomic<uint64_t> raw_buttons[2]{};
 std::atomic<bool> input_menu{false};
+std::atomic<bool> menu_navigation{false};
 struct ControllerIdentity {
     std::string id;
     std::string name;
@@ -269,6 +349,28 @@ std::mutex input_lock;
 PadState pad_state[2]{};
 bool pad_connected[2]{true,false};
 SDL_GameController* controllers[2]{};
+rumble::Motors last_rumble[2]{};
+unsigned auto_controller = 2;
+
+void update_rumble(const std::array<std::string,2>& owners) {
+    rumble::Motors motors[2];
+    rumble::sample(window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS), motors);
+    static rumble::Clock::time_point refresh[2]{};
+    const auto now = rumble::Clock::now();
+    for (unsigned slot=0; slot<2; ++slot) {
+        if (!controllers[slot]) continue;
+        rumble::Motors value{};
+        for (unsigned player=0; player<2; ++player) {
+            if (owners[player]==controller_identity[slot].id ||
+                (owners[player]=="auto" && slot==auto_controller &&
+                 input_layout.load()!=unsigned(InputLayout::KeyboardMouse))) value=motors[player];
+        }
+        if (value==last_rumble[slot] && (!value || now<refresh[slot])) continue;
+        SDL_GameControllerRumble(controllers[slot],value.low,value.high,value ? 500 : 0);
+        last_rumble[slot]=value;
+        refresh[slot]=now+std::chrono::milliseconds(250);
+    }
+}
 std::array<bool, SDL_NUM_SCANCODES> keys{};
 unsigned mouse_buttons=0, wheel_key=0;
 uint64_t wheel_until=0;
@@ -300,6 +402,10 @@ bool key_held(unsigned key) {
     case 34: return keys[SDL_SCANCODE_PAGEDOWN];
     case 35: return keys[SDL_SCANCODE_END];
     case 36: return keys[SDL_SCANCODE_HOME];
+    case 100:return keys[SDL_SCANCODE_KP_4];
+    case 104:return keys[SDL_SCANCODE_KP_8];
+    case 102:return keys[SDL_SCANCODE_KP_6];
+    case 98:return keys[SDL_SCANCODE_KP_2];
     case 37: return keys[SDL_SCANCODE_LEFT];
     case 38: return keys[SDL_SCANCODE_UP];
     case 39: return keys[SDL_SCANCODE_RIGHT];
@@ -366,16 +472,27 @@ void update_input() {
     keyboard_glyph_player.store(0,std::memory_order_release);
     PadState keyboard;
     keyboard_mouse_pad(keyboard,catherine::input_profile(config,key_owner).keyboard,key_held,
-                       MouseLookFilter::axis(mouse_look.x),MouseLookFilter::axis(mouse_look.y));
+                       MouseLookFilter::axis(mouse_look.x),MouseLookFilter::axis(mouse_look.y),catherine::input_profile(config,key_owner).camera_preset);
     std::vector<PadState> live;
     static std::array<uint64_t,2> previous_buttons{};
     for (unsigned i=0;i<2;++i) {
         if (controllers[i]) live.push_back(raw[i]);
-        if (raw[i].buttons&~previous_buttons[i]) input_layout.store(unsigned(controller_identity[i].layout));
+        if (controllers[i] && (raw[i].buttons&~previous_buttons[i])) {
+            auto_controller=i;
+            input_layout.store(unsigned(controller_identity[i].layout));
+        }
         previous_buttons[i]=raw[i].buttons;
     }
     if (keyboard.buttons || keyboard.rx || keyboard.ry) input_layout.store(unsigned(InputLayout::KeyboardMouse));
-    const PadState menu_pad=catherine::menu_input_pad({},live,config.bindings,config.swap_sticks);
+    update_rumble(owners);
+    std::vector<catherine::MenuControllerInput> menu_controllers;
+    for(unsigned i=0;i<2;++i)if(controllers[i])menu_controllers.push_back({controller_identity[i].id,raw[i]});
+    const bool navigation=menu_navigation.load();
+    static catherine::MenuNavigationFilter menu_filter;
+    const bool gameplay_keyboard_look=(owners[0]=="keyboard" || (owners[0]=="auto" && input_layout.load()==unsigned(InputLayout::KeyboardMouse))) &&
+        !catherine_menu_cursor_visible() && !catherine_dev_gui_input_blocked();
+    const auto menu_sample=menu_filter.sample(menus||navigation||catherine_dev_overlay_visible(),keyboard,menu_controllers,config.bindings,config.swap_sticks,gameplay_keyboard_look);
+    const PadState menu_pad=menu_sample.controllers;
     const auto all_buttons=catherine::raw_capture_buttons(live);
     for (unsigned player=0;player<2;++player) {
         PadState& pad=pad_state[player];
@@ -396,7 +513,16 @@ void update_input() {
             }
         }
     }
-    if (menus) pad_state[0]=catherine::menu_input_pad(keyboard,live,config.bindings,config.swap_sticks);
+    if (menus) pad_state[0]=menu_sample.combined;
+    static catherine::MenuNavigationFilter assigned_filters[2];
+    for(unsigned player=0;player<2;++player){
+        std::vector<catherine::MenuControllerInput> assigned;
+        for(const auto&device:menu_controllers)if(owners[player]=="auto"||owners[player]==device.identity)assigned.push_back(device);
+        const auto&profile=catherine::input_profile(config,player);
+        const bool use_keyboard=owners[player]=="auto"||owners[player]=="keyboard";
+        const auto filtered=assigned_filters[player].sample(navigation&&!menus,use_keyboard?keyboard:PadState{},assigned,profile.bindings,profile.swap_sticks,player==0&&gameplay_keyboard_look);
+        if(navigation&&!menus)pad_state[player]=filtered.combined;
+    }
     if (owners[0] == "keyboard") input_layout.store(unsigned(InputLayout::KeyboardMouse));
     else if (owners[0] != "auto") {
         for (unsigned i=0;i<2;++i) if (controller_identity[i].id==owners[0])
@@ -419,6 +545,10 @@ void update_input() {
 #endif
     unsigned overlay=0;
     const uint64_t buttons=menu_pad.buttons;
+    if(menu_pad.ly>kStickMax/2)overlay|=1;
+    if(menu_pad.ly < -kStickMax/2)overlay|=2;
+    if(menu_pad.lx < -kStickMax/2)overlay|=4;
+    if(menu_pad.lx>kStickMax/2)overlay|=8;
     for (auto [mask,action]:std::array<std::pair<uint64_t,unsigned>,6>{
             {{kUp,1},{kDown,2},{kLeft,4},{kRight,8},{kA,16},{kB,32}}})
         if (buttons&mask) overlay|=action;
@@ -432,7 +562,7 @@ extern "C" int __llvm_profile_write_file();
 
 [[noreturn]] void close_game(int result) {
     if (window) SDL_HideWindow(window);
-    catherine_linux_freeze_saves();
+    if (!result) catherine_freeze_saves();
     // The guest owns process-lifetime render and audio threads. Running C++
     // static destructors while they still use those objects races shutdown.
 #ifdef CATHERINE_LINUX_PGO_TRAIN
@@ -451,9 +581,10 @@ void update_window() {
 }
 
 extern "C" int catherine_linux_run(int (*guest)()) {
-    // XWayland accepts initial window positions. Native Wayland leaves placement
-    // to the compositor. An explicitly selected SDL backend still takes precedence.
+    // Read output metadata before using XWayland for explicit window placement.
+    probe_wayland_refresh_rates();
     catherine_linux_video_driver();
+    SDL_SetHint("SDL_VIDEO_WAYLAND_SCALE_TO_DISPLAY","0");
     SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE,"0");
     if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr,"SDL initialization failed: %s\n",SDL_GetError());
@@ -482,10 +613,13 @@ extern "C" int catherine_linux_run(int (*guest)()) {
 #endif
     const int display=launch_display();
     const int height=config.window_height>0?config.window_height:auto_window_height(display);
+    // SDL lists the primary display first. Startup should not follow the mouse.
+    constexpr int display=0;
+    const auto client=window_client_size(display,config.window_height);
     const int position=SDL_WINDOWPOS_CENTERED_DISPLAY(display);
     window=SDL_CreateWindow(nx::game::kInfo.title,position,position,
-        height*16/9,height,SDL_WINDOW_VULKAN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|
-        (hidden?SDL_WINDOW_HIDDEN:fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:SDL_WINDOW_SHOWN));
+        client.width,client.height,SDL_WINDOW_VULKAN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|
+        (hidden?SDL_WINDOW_HIDDEN:fullscreen?(config.exclusive_fullscreen?SDL_WINDOW_FULLSCREEN:SDL_WINDOW_FULLSCREEN_DESKTOP):SDL_WINDOW_SHOWN));
     if (!window) {
         std::fprintf(stderr,"SDL Vulkan window creation failed: %s\n",SDL_GetError());
         SDL_Quit();
@@ -516,17 +650,19 @@ extern "C" int catherine_linux_run(int (*guest)()) {
         SDL_Quit();
         return 2;
     }
-    active_mode={fullscreen,config.window_height};
+    active_mode={fullscreen,config.window_height,fullscreen&&config.exclusive_fullscreen};
     if (!hidden && !fullscreen) center_window(display);
     bool centered_after_show=hidden || fullscreen;
     const int initial_display=SDL_GetWindowDisplayIndex(window);
-    catherine::initialize_display_mode(display_mode(initial_display),fullscreen,config.window_height);
+    const auto initial_mode=display_mode(initial_display);
+    catherine::initialize_display_mode(initial_mode,fullscreen,config.window_height);
+    request_window_resolution(initial_mode,active_mode);
     cairo_surface_t* icon=catherine_game_icon_png();
     catherine_set_window_icon(window,icon);
     cairo_surface_destroy(icon);
-    std::fprintf(stderr,"Catherine startup window %dx%d on %s (%s), internal render height %u\n",
-                 height*16/9,height,SDL_GetDisplayName(initial_display),
-                 SDL_GetCurrentVideoDriver(),catherine_internal_render_height());
+    std::fprintf(stderr,"Catherine startup window %dx%d on %s (%s) at %d Hz, internal render height %u\n",
+                 client.width,client.height,SDL_GetDisplayName(initial_display),
+                 SDL_GetCurrentVideoDriver(),initial_mode.hz,catherine_internal_render_height());
     update_window();
     bool text_active=false,mouse_captured=false;
     const auto gameplay_hides_pointer=[] {
@@ -565,8 +701,12 @@ extern "C" int catherine_linux_run(int (*guest)()) {
             if (event.type==SDL_CONTROLLERDEVICEREMOVED)
                 for (auto& controller:controllers)
                     if (controller && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))==event.cdevice.which) {
-                        std::lock_guard lock(input_lock);  // the rumble worker uses controllers[] under it
-                        controller_identity[&controller-controllers]={};
+                        {
+                            std::lock_guard lock(input_lock);
+                            controller_identity[&controller-controllers]={};
+                        }
+                        if (auto_controller==unsigned(&controller-controllers)) auto_controller=2;
+                        last_rumble[&controller-controllers]={};
                         SDL_GameControllerClose(controller);controller=nullptr;
                     }
             if (event.type==SDL_WINDOWEVENT) {
@@ -583,13 +723,12 @@ extern "C" int catherine_linux_run(int (*guest)()) {
                     mouse_buttons=0;
                     wheel_until=0;
                 }
-                if (event.window.event==SDL_WINDOWEVENT_DISPLAY_CHANGED) {
+                if (event.window.event==SDL_WINDOWEVENT_DISPLAY_CHANGED ||
+                    event.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) {
                     std::lock_guard lock(window_lock);
-                    const auto display=display_mode(event.window.data1);
+                    const auto display=display_mode(SDL_GetWindowDisplayIndex(window));
                     catherine::update_display_mode(display);
-                    const unsigned target=catherine::display_render_height(display,active_mode.fullscreen,active_mode.height);
-                    if (!preview && target!=catherine_resolution_applied_height())
-                        catherine_resolution_request(target);
+                    if (!preview) request_window_resolution(display,active_mode);
                 }
                 update_window();
             }
@@ -629,7 +768,9 @@ extern "C" int catherine_linux_run(int (*guest)()) {
             if (event.type==SDL_KEYUP) keys[event.key.keysym.scancode]=false;
             if (event.type==SDL_KEYDOWN && !consumed) {
                 const auto sym=event.key.keysym.sym;
-                if (sym==SDLK_F9 || sym==SDLK_F10) {
+                if(sym==SDLK_F7){if(!event.key.repeat)catherine::profile::toggle();continue;}
+                if(sym==SDLK_F12){if(!event.key.repeat)catherine::screenshot::request();}
+                else if (sym==SDLK_F9 || sym==SDLK_F10) {
                     if (event.key.repeat) continue;
                     std::lock_guard lock(window_lock);
                     if (preview) continue;
@@ -643,7 +784,7 @@ extern "C" int catherine_linux_run(int (*guest)()) {
                     if (preview) continue;
                     auto settings=catherine::host_settings();
                     uint64_t generation=0;
-                    const WindowMode requested{!active_mode.fullscreen,active_mode.height};
+                    const WindowMode requested{!active_mode.fullscreen,active_mode.height,!active_mode.fullscreen&&settings.exclusive_fullscreen};
                     if (set_window_mode(requested,generation)) {
                         settings.fullscreen=requested.fullscreen;
                         catherine::store_host_settings(settings);
@@ -692,7 +833,7 @@ void start_thread(ThreadFn function,void* argument,size_t stack_size) {
     if (error) {delete start;std::fprintf(stderr,"Could not start host thread: %s\n",std::strerror(error));std::abort();}
 }
 void exit_thread() {pthread_exit(nullptr);}
-void exit_process(int code) {std::exit(code);}
+void exit_process(int code) {close_game(code);}
 void sleep_ns(int64_t ns) {if(ns>0)std::this_thread::sleep_for(std::chrono::nanoseconds(ns));}
 void yield() {std::this_thread::yield();}
 void set_thread_name(const char* name) {
@@ -1179,11 +1320,16 @@ extern "C" const char* catherine_input_device_label(unsigned player,unsigned ind
 
 extern "C" int catherine_menu_cursor_visible(void);
 extern "C" int catherine_config_setting(unsigned field,int change) {
+    if(const int result=catherine::graphics_menu_setting(field,change);result>=0)return result;
     using namespace catherine;
     auto config=host_settings();
     if (field==PC_BINDING_PLAYER) {
         if (change==1 || change==2) binding_player.store(change-1);
         return binding_player.load();
+    }
+    if (field==PC_MENU_NAVIGATION_MODE) {
+        if(change)menu_navigation.store(change==2);
+        return menu_navigation.load();
     }
     if (field==PC_INPUT_MENU_MODE) {
         if (change) input_menu.store(change==2);
@@ -1192,7 +1338,8 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
     if (field==PC_CURSOR_HIDDEN) {change = change && !catherine_menu_cursor_visible();hide_cursor.store(change!=0);return change!=0;}
     if (field==PC_MENU_KEYBOARD_ALLOWED) return 1;
     if (field==PC_CONNECTED_PLAYERS) return connected_player_count();
-    if (field==PC_INPUT_LAYOUT || field==PC_CAMERA_INPUT_LAYOUT) return input_layout.load();
+    if (field==PC_INPUT_LAYOUT) return input_layout.load();
+    if (field==PC_CAMERA_INPUT_LAYOUT) return input_layout.load()==0&&host_settings().camera_preset!=0?1:input_layout.load();
     if (field==PC_DUALSENSE) return prompt_input_layout()==InputLayout::PlayStation || prompt_input_layout()==InputLayout::PS4;
     if (field==PC_RAW_KEY) return catherine_dev_gui_input_blocked()?0:raw_key.load();
     if (field==PC_APPLY_BUTTON || field==PC_RAW_PAD) {
@@ -1226,11 +1373,12 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
     if (field==PC_CONFIG_BEGIN) {begin_config_settings();return 1;}
     if (field==PC_CONFIG_SAVE) return save_config_settings();
     if (field==PC_CONFIG_END) {
+        const auto previous_graphics=graphics_settings_version();
         if (end_config_settings()) {
             config=host_settings();
             std::lock_guard lock(window_lock);
-            const WindowMode saved{config.fullscreen,config.window_height};
-            if (active_mode!=saved || preview) queued_mode=saved;
+            const WindowMode saved{config.fullscreen,config.window_height,config.fullscreen&&config.exclusive_fullscreen};
+            if (active_mode!=saved || preview || graphics_settings_version()!=previous_graphics) queued_mode=saved;
             draft_mode.reset();
             preview.reset();
         }
@@ -1238,19 +1386,26 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
     }
 
     if (field==PC_FPS) {
-        constexpr int values[]{-1,30,60,120,240,0};
+        constexpr int values[]{-1,30,40,60,120,240,0};
         if (!change) return std::find(std::begin(values),std::end(values),config.fps)-std::begin(values);
-        config.fps=change>=100?values[std::clamp(change-100,0,5)]:step_fps_limit(config.fps,change);
+        config.fps=change>=100?values[std::clamp(change-100,0,6)]:step_fps_limit(config.fps,change);
         return store_host_settings(config,true);
     }
-    if (field==PC_AA || field==PC_MOVIES || field==PC_BUTTON_PROMPTS) {
-        constexpr int aa[]{0,1,2,4,8},movies[]{0,60,120,240,-1},prompts[]{0,1,2,3,4,5};
+    if(field==PC_TEXT_LANGUAGE){
+        int count=catherine_text_language_count(),selected=0;
+        for(int i=0;i<count;++i)if(catherine_text_language_at(i)==config.text_language)selected=i;
+        if(!change)return selected;
+        selected=change>=100?std::clamp(change-100,0,count-1):(selected+(change<0?count-1:1))%count;
+        config.text_language=catherine_text_language_at(selected);return store_host_settings(config);
+    }
+    if (field==PC_AA || field==PC_MOVIES || field==PC_BUTTON_PROMPTS || field==PC_TEXT_LANGUAGE) {
+        constexpr int aa[]{0,1,3,2,4,8,16},movies[]{0,60,120,240,-1},prompts[]{0,1,2,3,4,5};
         const int* values=field==PC_AA?aa:field==PC_MOVIES?movies:prompts;
-        auto& setting=field==PC_AA?config.anti_aliasing:field==PC_MOVIES?config.movie_interpolation:config.button_prompts;
-        const int n=field==PC_BUTTON_PROMPTS?catherine::kButtonPromptMax+1:5;  // Android: Touch is the sixth
-        int index=std::find(values,values+n,setting)-values;
-        if (!change) return index%n;
-        index=change>=100?std::clamp(change-100,0,n-1):(index+(change<0?n-1:1))%n;
+        auto& setting=field==PC_AA?config.anti_aliasing:field==PC_MOVIES?config.movie_interpolation:field==PC_BUTTON_PROMPTS?config.button_prompts:config.text_language;
+        const int count=field==PC_AA?7:field==PC_BUTTON_PROMPTS?catherine::kButtonPromptMax+1:5;  // Android: Touch is the sixth prompt style
+        int index=std::find(values,values+count,setting)-values;
+        if (!change) return index%count;
+        index=change>=100?std::clamp(change-100,0,count-1):(index+(change<0?count-1:1))%count;
         setting=values[index];
         return store_host_settings(config);
     }
@@ -1275,7 +1430,7 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
     if (field>=PC_KEY_BINDING && field<PC_RESET_KEYBOARD) {
         const unsigned index=field-PC_KEY_BINDING;
         if (!change) return profile.keyboard[index];
-        return rebind_keyboard(profile.keyboard,index,change,profile.movement_preset) && store_bindings_draft(draft);
+        return rebind_keyboard(profile.keyboard,index,change,profile.movement_preset,profile.camera_preset) && store_bindings_draft(draft);
     }
     if (field==PC_SWAP_STICKS) {
         if (!change) return profile.swap_sticks;
@@ -1287,12 +1442,21 @@ extern "C" int catherine_config_setting(unsigned field,int change) {
         const int next=change>=100?std::clamp(change-100,0,2):(profile.movement_preset+(change<0?2:1))%3;
         if (!change_movement_preset(profile.keyboard,profile.movement_preset,next)) return 0;
         profile.movement_preset=next;
+        if(!valid_camera_preset(profile.camera_preset,next))profile.camera_preset=0;
+        if(!change_camera_preset(profile.keyboard,next,profile.camera_preset))return 0;
         return store_bindings_draft(draft);
+    }
+    if(field==PC_CAMERA_PRESET){
+        if(!change)return profile.camera_preset;
+        int next=change>=100?std::clamp(change-100,0,2):(profile.camera_preset+(change<0?2:1))%3;
+        if(change<100&&!valid_camera_preset(next,profile.movement_preset))next=(next+(change<0?2:1))%3;
+        if(!change_camera_preset(profile.keyboard,profile.movement_preset,next))return 0;
+        profile.camera_preset=next;return store_bindings_draft(draft);
     }
     if (field==PC_RESET_BINDINGS || field==PC_RESET_KEYBOARD) {
         if (!change) return 0;
         if(field==PC_RESET_BINDINGS){profile.bindings=kDefaultBindings;profile.swap_sticks=false;}
-        else profile.keyboard=default_keyboard(profile.movement_preset);
+        else reset_keyboard_controls(profile);
         return store_bindings_draft(draft);
     }
     return 0;

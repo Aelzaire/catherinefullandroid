@@ -2,16 +2,11 @@
 #include <deque>
 #include <mutex>
 #include <string_view>
-#include <filesystem>
-#include "launcher_paths.h"
 #include <SDL2/SDL.h>
 #include "C:/catherine/recomp/Source/platform/window_linux.h"
 #include "gui.h"
+#include "catherine_refresh.h"
 #include "keyboard_mouse_policy.h"
-static bool catherine_linux_checkpoint_available() {
-    std::error_code error;
-    return std::filesystem::is_regular_file(std::filesystem::symlink_status(catherine_executable_root()/"dev-checkpoints.pak",error));
-}
 #include "dev-start/runtime/dev_level_overlay.h"
 
 extern "C" int catherine_dev_enabled(void);
@@ -82,7 +77,8 @@ void catherine_linux_overlay_startup() {
 }
 
 void catherine_linux_overlay_point(int x, int y, int width, int height) {
-    const auto point=nx::plat::content_pointer(x,y,width,height);
+    const auto point=nx::plat::content_pointer(x,y,width,height,
+        overlay_open.load()?0:catherine_forced_aspect_ratio());
     mouse[0].store(point.x);
     mouse[1].store(point.y);
     mouse[4].store(point.inside);

@@ -1,3 +1,9 @@
+#include "C:/catherine/recomp/Source/platform/rumble.h"
+extern "C" void graphics_rumble(const uint32_t* handles, const float* values, unsigned count) {
+    rumble::receive(handles, values, count);
+}
+#include "C:/catherine/recomp/Source/platform/screenshot.h"
+#include "C:/catherine/recomp/Source/platform/performance_control.h"
 #ifdef _WIN32
 #include "perf_background.h"
 // Windows host: memory, threads, time, files, the game window (F11 / Alt+Enter fullscreen), gamepad + keyboard,
@@ -31,21 +37,32 @@
 #include "dualsense_win.h"
 #include "controller_prompt_policy.h"
 #include "controller_tutorial_audio.h"
+#include "pc_live_language_assets.h"
 #include "kernel.h"
 #include "platform.h"
 #include "periodic_render_log.h"
+#include "C:/catherine/recomp/Source/platform/fullscreen_mode.h"
+#include "C:/catherine/recomp/Source/platform/error_log.h"
 #include "window_area_title.h"
+#include "C:/catherine/recomp/Source/platform/render_status.h"
+#ifdef CATHERINE_CPU_DISPATCH
+#include "C:/catherine/recomp/Source/native-renderer/cpu_dispatch.h"
+#endif
 
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
 #include "catherine_refresh.h"
 #include "catherine_resolution_live.h"
+#include "catherine_window_size.h"
 #include "catherine_settings_win.h"
 #include "config_pc_host.h"
+#include "graphics_menu_settings.h"
 #include "keyboard_mouse_policy.h"
 #include "player_input_policy.h"
+#include "menu_navigation_policy.h"
 #include "camera_input_policy.h"
 #include "gui.h"
 #include "windows_gamecontrollers.h"
+#include "C:/catherine/recomp/Source/platform/rumble_win.h"
 static_assert(PC_RESET_KEYBOARD-PC_KEY_BINDING==catherine::kKeyboardBindings);
 #endif
 
@@ -62,6 +79,19 @@ void boot();
 }  // namespace nx
 
 namespace nx::plat {
+static std::atomic<uint64_t> g_window_generation{1};
+static std::atomic<bool> g_exclusive_requested{false};
+static std::atomic<int> g_exclusive_result{CATHERINE_EXCLUSIVE_IDLE};
+static constexpr UINT kExclusiveFailure=WM_APP+105;
+extern "C" int catherine_window_exclusive_requested(){return g_exclusive_requested.load(std::memory_order_acquire);}
+extern "C" int catherine_window_exclusive_status(){return g_exclusive_result.load(std::memory_order_acquire);}
+extern "C" void catherine_window_exclusive_result(int status){g_exclusive_result.store(status,std::memory_order_release);if(status==CATHERINE_EXCLUSIVE_FAILED&&g_window)PostMessageW(g_window,kExclusiveFailure,0,0);}
+static void request_exclusive(bool enabled){
+    const bool changed=g_exclusive_requested.exchange(enabled,std::memory_order_acq_rel)!=enabled;
+    if(!changed&&(!enabled||g_exclusive_result.load()!=CATHERINE_EXCLUSIVE_FAILED))return;
+    g_exclusive_result.store(enabled?CATHERINE_EXCLUSIVE_PENDING:CATHERINE_EXCLUSIVE_IDLE,std::memory_order_release);
+    g_window_generation.fetch_add(1,std::memory_order_release);
+}
 
 // ---- memory ---------------------------------------------------------------------------------------------------
 
@@ -96,7 +126,14 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 }
 
 void exit_thread() { ExitThread(0); }
-void exit_process(int code) { ExitProcess(UINT(code)); }
+extern "C" void catherine_freeze_saves(void);
+void exit_process(int code) {
+#ifdef CATHERINE_HIGH_REFRESH_BUILD
+    rumble::dispatcher.shutdown();
+#endif
+    if (!code) catherine_freeze_saves();
+    ExitProcess(UINT(code));
+}
 void sleep_ns(int64_t ns) {
     if (ns <= 0) return;
     // Preserve the present deadline even when Windows uses its coarse scheduler tick.
@@ -116,7 +153,7 @@ void yield() { SwitchToThread(); }
 void set_thread_name(const char*) {}
 float default_render_scale() { return 1.0f; }
 void release_window(void*) {}
-uint64_t window_generation() { return 1; }
+uint64_t window_generation() { return g_window_generation.load(std::memory_order_acquire); }
 void audio_pause(bool) {}
 
 std::string setting(const std::string& key) {
@@ -180,10 +217,14 @@ static WINDOWPLACEMENT g_placement{sizeof(WINDOWPLACEMENT)};
 static DualSenseInput g_dualsense;
 static std::atomic<uint64_t> g_presented_frames{0};
 static constexpr UINT_PTR kFpsTimer = 1;
+static constexpr UINT kFirstFrameReady = WM_APP + 104;
 
 bool dualsense_connected() noexcept { return g_dualsense.connected(); }
 
-void frame_presented() { g_presented_frames.fetch_add(1, std::memory_order_relaxed); }
+void frame_presented() {
+    if(g_presented_frames.fetch_add(1,std::memory_order_relaxed)==0 && !headless())
+        PostMessageW(g_window,kFirstFrameReady,0,0);
+}
 
 static void update_window_fps(HWND window) {
     static uint64_t previous_time = monotonic_ns();
@@ -192,6 +233,7 @@ static void update_window_fps(HWND window) {
     const uint64_t frames = g_presented_frames.load(std::memory_order_relaxed);
     if (now == previous_time) return;
     const double fps = double(frames - previous_frames) * 1e9 / double(now - previous_time);
+    catherine::render_status::fps.store(unsigned(fps+.5),std::memory_order_relaxed);
     previous_time = now;
     previous_frames = frames;
 
@@ -201,17 +243,31 @@ static void update_window_fps(HWND window) {
     }} reader;
     const std::wstring area=catherine::window_area::label(catherine::window_area::current(reader));
     const std::wstring location=area.empty()?L"":L"  -  "+area;
-    wchar_t caption[256];
+    static const wchar_t* cpu_mode=[] {
+#ifdef CATHERINE_CPU_DISPATCH
+        catherine_cpu_kernels(); // Initialize the same selection used by the renderer.
+        return catherine_cpu_selected==2?L"[AVX2]":L"[AVX]";
+#elif defined(CATHERINE_COMPAT_CPU)
+        return L"[AVX]";
+#else
+        return L"[AVX2]";
+#endif
+    }();
+    const wchar_t* version=catherine::render_status::version_label();
+    const std::wstring voice=catherine::window_area::voice_label(reader,catherine_regional_text_language());
+    wchar_t caption[320];
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     wchar_t limit[32];
     const int target = catherine_requested_refresh_rate();
     if (target) swprintf_s(limit, L"%d", target);
     else wcscpy_s(limit, L"Unlimited");
-    swprintf_s(caption, L"%ls%ls  -  %.1f FPS  -  Cap %ls",
-               widen(nx::game::kInfo.title).c_str(), location.c_str(), fps, limit);
+    swprintf_s(caption, L"%ls%ls  -  %.1f FPS  -  Cap %ls  -  %ls %ls%ls",
+               widen(nx::game::kInfo.title).c_str(), location.c_str(), fps, limit,cpu_mode,version,voice.c_str());
 #else
-    swprintf_s(caption, L"%ls%ls  -  %.1f FPS  -  F11: fullscreen", widen(nx::game::kInfo.title).c_str(), location.c_str(), fps);
+    swprintf_s(caption, L"%ls%ls  -  %.1f FPS  -  F11: fullscreen  -  %ls %ls%ls", widen(nx::game::kInfo.title).c_str(), location.c_str(), fps,cpu_mode,version,voice.c_str());
 #endif
+    if(const auto* message=catherine::profile::status();*message)
+        wcsncat_s(caption,(L" - "+widen(message)).c_str(),_TRUNCATE);
     SetWindowTextW(window, caption);
 }
 
@@ -226,10 +282,14 @@ static void toggle_fullscreen(HWND h) {
                      mi.rcMonitor.bottom - mi.rcMonitor.top, (SWP_FRAMECHANGED | (perf_background_window()?SWP_NOACTIVATE:0)));
     } else {
         SetWindowLongW(h, GWL_STYLE, (kWindowed & ~WS_VISIBLE) | visibility);
-        SetWindowPlacement(h, &g_placement);
+        auto placement=g_placement;
+        if(!visibility)placement.showCmd=SW_HIDE;
+        else if(placement.showCmd==SW_HIDE)placement.showCmd=SW_SHOWNORMAL;
+        SetWindowPlacement(h, &placement);
         SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | (SWP_FRAMECHANGED | (perf_background_window()?SWP_NOACTIVATE:0)));
     }
     g_fullscreen = !g_fullscreen;
+    if(!g_fullscreen)request_exclusive(false);
 }
 
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
@@ -241,6 +301,7 @@ static bool g_display_ready = false;
 static std::atomic<bool> g_block_return{false};
 static int g_window_height = 0;
 static unsigned g_render_height = 0;
+static unsigned g_render_width = 0;
 static uint64_t g_render_generation = 0;
 static std::atomic<unsigned> g_raw_pad{0};
 static std::atomic<bool> g_apply_button{false};
@@ -250,10 +311,11 @@ static ULONGLONG g_preview_deadline = 0;
 static std::atomic<bool> g_pc_preview{false};
 
 struct DisplayPreview {
-    catherine::HostSettings proposed{};
+    catherine::HostSettings proposed{}, original_graphics{};
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
     WINDOWPLACEMENT windowed_placement{sizeof(WINDOWPLACEMENT)};
     bool was_fullscreen = false;
+    bool was_exclusive = false;
     int old_window_height = 0;
 };
 static DisplayPreview g_preview;
@@ -265,23 +327,25 @@ static int max_window_height(HWND window) {
     AdjustWindowRectExForDpi(&border, kWindowed, FALSE, 0, GetDpiForWindow(window));
     const int width = mi.rcWork.right - mi.rcWork.left - (border.right - border.left);
     const int height = mi.rcWork.bottom - mi.rcWork.top - (border.bottom - border.top);
-    return std::max(0, std::min(height, width * 9 / 16));
+    const int display_width=mi.rcMonitor.right-mi.rcMonitor.left;
+    const int display_height=mi.rcMonitor.bottom-mi.rcMonitor.top;
+    const double aspect=catherine_forced_aspect_ratio();
+    return display_width>0?std::max(0,std::min(height,aspect?int(width/aspect):int(int64_t(width)*display_height/display_width))):0;
 }
 
 static bool resize_window(HWND window, int height) {
     MONITORINFO mi{sizeof mi};
     if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &mi)) return false;
-    RECT size{};
-    if (height) {
-        if (height > max_window_height(window)) return false;
-        size.right = height * 16 / 9;
-        size.bottom = height;
-    } else {
-        const int work_height = mi.rcWork.bottom - mi.rcWork.top;
-        const int work_width = mi.rcWork.right - mi.rcWork.left;
-        size.bottom = std::min(work_height, work_width * 9 / 16) * 8 / 10;
-        size.right = size.bottom * 16 / 9;
-    }
+    const unsigned aspect_mode=catherine::host_settings().aspect_ratio;
+    if(!aspect_mode && height && height>max_window_height(window))return false;
+    const unsigned display_width=mi.rcMonitor.right-mi.rcMonitor.left;
+    const unsigned display_height=mi.rcMonitor.bottom-mi.rcMonitor.top;
+    // An INI picture override starts windowed at 75% width with that shape.
+    // Manual resize/maximize changes the client freely; presentation keeps the picture aspect.
+    auto client=catherine::window_client_size(display_width,display_height,aspect_mode?0:unsigned(height),aspect_mode);
+    if((!height || aspect_mode) && client.height>unsigned(max_window_height(window)))
+        client=catherine::window_client_size(display_width,display_height,unsigned(max_window_height(window)),aspect_mode);
+    RECT size{0,0,LONG(client.width),LONG(client.height)};
     if (!AdjustWindowRectExForDpi(&size, kWindowed, FALSE, 0, GetDpiForWindow(window))) return false;
     const int width = size.right - size.left;
     const int outer_height = size.bottom - size.top;
@@ -294,12 +358,15 @@ static bool resize_window(HWND window, int height) {
 static void update_render_resolution(HWND window, bool retry = false) {
     const unsigned desired = catherine::display_render_height(
         MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), g_fullscreen, g_window_height);
-    if (desired == g_render_height &&
+    RECT client{};
+    if(!GetClientRect(window,&client) || client.right<=client.left || client.bottom<=client.top) return;
+    const unsigned width=catherine_resolution_window_width(desired,client.right-client.left,client.bottom-client.top);
+    if (desired == g_render_height && width == g_render_width &&
         !(retry && catherine_resolution_status() == CATHERINE_RESOLUTION_REJECTED)) return;
     const bool pending = g_render_generation && catherine_resolution_completed_generation() < g_render_generation;
-    g_render_height = desired;
-    if (pending || catherine_resolution_applied_height() != desired)
-        g_render_generation = catherine_resolution_request(desired);
+    g_render_height = desired; g_render_width = width;
+    if (pending || catherine_resolution_applied_height() != desired || catherine_resolution_applied_width() != width)
+        g_render_generation = catherine_resolution_request_size(width,desired);
 }
 
 static void refresh_window_monitor(HWND window, bool force = false) {
@@ -344,7 +411,9 @@ extern "C" uint64_t catherine_tutorial_message(uint64_t raw) {
 
 static bool finish_display_preview(bool keep) {
     if (keep && catherine::store_host_settings(g_preview.proposed)) return true;
+    catherine::restore_graphics_settings(g_preview.original_graphics);
     if (g_fullscreen != g_preview.was_fullscreen) toggle_fullscreen(g_window);
+    request_exclusive(g_preview.was_fullscreen&&g_preview.was_exclusive);
     g_placement = g_preview.windowed_placement;
     if (!g_fullscreen) SetWindowPlacement(g_window, &g_preview.placement);
     g_window_height = g_preview.old_window_height;
@@ -356,6 +425,11 @@ enum class PreviewStatus { Pending, Ready, Failed };
 enum class ConfigApply { Failed, Saved, Preview };
 
 static PreviewStatus read_display_preview() {
+    if(g_exclusive_requested.load(std::memory_order_acquire)){
+        const int status=catherine_window_exclusive_status();
+        if(status==CATHERINE_EXCLUSIVE_FAILED)return PreviewStatus::Failed;
+        if(status!=CATHERINE_EXCLUSIVE_ACQUIRED)return PreviewStatus::Pending;
+    }
     if (catherine_resolution_completed_generation() < g_render_generation)
         return PreviewStatus::Pending;
     return catherine_resolution_applied_height() == g_render_height ?
@@ -364,16 +438,21 @@ static PreviewStatus read_display_preview() {
 
 static ConfigApply apply_window_settings(const catherine::HostSettings& config) {
     using Result = ConfigApply;
-    if (g_fullscreen == config.fullscreen && g_window_height == config.window_height)
+    if (!catherine::graphics_settings_pending() && g_fullscreen == config.fullscreen && g_exclusive_requested.load()==(config.fullscreen&&config.exclusive_fullscreen) &&
+        (!config.fullscreen||!config.exclusive_fullscreen||catherine_window_exclusive_status()==CATHERINE_EXCLUSIVE_ACQUIRED) && g_window_height == config.window_height)
         return catherine::store_host_settings(config) ? Result::Saved : Result::Failed;
 
     g_preview = {};
     g_preview.proposed = config;
+    g_preview.original_graphics=catherine::active_graphics_settings();
     g_preview.windowed_placement = g_placement;
     g_preview.was_fullscreen = g_fullscreen;
+    g_preview.was_exclusive = g_exclusive_requested.load();
     g_preview.old_window_height = g_window_height;
     if (!GetWindowPlacement(g_window, &g_preview.placement)) return Result::Failed;
+    catherine::apply_graphics_settings();
     if (g_fullscreen != config.fullscreen) toggle_fullscreen(g_window);
+    request_exclusive(config.fullscreen&&config.exclusive_fullscreen);
     if (!g_fullscreen && !resize_window(g_window, config.window_height)) {
         finish_display_preview(false);
         return Result::Failed;
@@ -397,6 +476,7 @@ static std::atomic<unsigned> g_keyboard_glyph_player{0};
 static std::atomic<unsigned> g_raw_key{0},g_wheel_key{0};
 static std::atomic<uint64_t> g_wheel_until{0};
 static std::atomic<int> g_mouse_dx{0},g_mouse_dy{0};
+static std::atomic<unsigned> g_camera_physical_keys{0};
 static std::atomic<unsigned> g_pointer_move_serial{0},g_pointer_click_serial{0};
 static std::atomic<unsigned> g_pointer_right_click_serial{0};
 static std::atomic<int> g_pointer_wheel_delta{0};
@@ -416,6 +496,7 @@ static std::atomic<uint64_t> g_camera_keyboard_serial{0};
 static std::atomic<unsigned> g_p1_camera_layout{unsigned(InputLayout::KeyboardMouse)};
 static P1InputOwner g_p1_input_owner;
 static std::atomic<bool> g_input_menu_mode{true};
+static std::atomic<bool> g_menu_navigation_mode{true};
 static std::atomic<bool> g_p1_prompt_assigned{false};
 InputLayout active_input_layout() noexcept {
     // Gameplay's shared prompts belong to P1; P2 activity must not replace them.
@@ -428,7 +509,13 @@ static std::atomic<unsigned> g_raw_player_pad[2]{};
 static std::atomic<unsigned> g_connected_players{1};
 unsigned connected_player_count() noexcept{return g_connected_players.load(std::memory_order_acquire);}
 extern "C" int catherine_multiplayer_available(){return connected_player_count()>=2;}
-struct ControllerSnapshot {std::string identity,name;PadState state{};InputLayout layout=InputLayout::Xbox;};
+struct ControllerSnapshot {
+    std::string identity,name;
+    PadState state{};
+    InputLayout layout=InputLayout::Xbox;
+    unsigned xinput_slot=~0u;
+    bool bluetooth=false;
+};
 static std::mutex g_controllers_mutex;
 static std::vector<ControllerSnapshot> g_controllers;
 static std::vector<ControllerSnapshot> controller_snapshots(){std::lock_guard lock(g_controllers_mutex);return g_controllers;}
@@ -456,6 +543,7 @@ extern "C" const char* catherine_input_device_label(unsigned player,unsigned ind
     label=devices[index-2].name;return label.c_str();
 }
 static int config_setting(unsigned field, int change) {
+    if(const int result=catherine::graphics_menu_setting(field,change);result>=0)return result;
     if (field == PC_CONFIG_BEGIN) {
         catherine::begin_config_settings();
         return 1;
@@ -465,6 +553,7 @@ static int config_setting(unsigned field, int change) {
         if (!catherine::end_config_settings()) return 1;
         const auto original = catherine::host_settings();
         if (g_fullscreen != original.fullscreen) toggle_fullscreen(g_window);
+        request_exclusive(original.fullscreen&&original.exclusive_fullscreen);
         if (!g_fullscreen && g_window_height != original.window_height)
             resize_window(g_window, original.window_height);
         g_window_height = original.window_height;
@@ -501,15 +590,15 @@ static int config_setting(unsigned field, int change) {
     if(field==PC_BINDINGS_DISCARD){catherine::discard_bindings_settings();return 1;}
     if((field>=PC_KEY_BINDING&&field<=PC_RESET_KEYBOARD)||
        (field>=PC_BINDING&&field<=PC_RESET_BINDINGS)||
-       field==PC_MOVEMENT_PRESET||field==PC_SWAP_STICKS) {
+       field==PC_MOVEMENT_PRESET||field==PC_CAMERA_PRESET||field==PC_SWAP_STICKS) {
         config=catherine::bindings_settings();
         auto& profile=catherine::input_profile(config,g_binding_player.load());
         if(field>=PC_KEY_BINDING&&field<PC_RESET_KEYBOARD){
             const unsigned index=field-PC_KEY_BINDING;
             if(!change)return int(profile.keyboard[index]);
-            if(!catherine::rebind_keyboard(profile.keyboard,index,unsigned(change),profile.movement_preset))return 0;
+            if(!catherine::rebind_keyboard(profile.keyboard,index,unsigned(change),profile.movement_preset,profile.camera_preset))return 0;
         } else if(field==PC_RESET_KEYBOARD) {
-            profile.keyboard=catherine::default_keyboard(profile.movement_preset);
+            catherine::reset_keyboard_controls(profile);
         } else if(field>=PC_BINDING&&field<PC_RESET_BINDINGS) {
             const unsigned logical=field-PC_BINDING,shift=logical*4;
             const auto current=(profile.bindings>>shift)&15;
@@ -530,6 +619,14 @@ static int config_setting(unsigned field, int change) {
             const int next=(profile.movement_preset+3+(change>0?1:-1))%3;
             if(!catherine::change_movement_preset(profile.keyboard,profile.movement_preset,next))return 0;
             profile.movement_preset=next;
+            if(!catherine::valid_camera_preset(profile.camera_preset,next))profile.camera_preset=0;
+            if(!catherine::change_camera_preset(profile.keyboard,next,profile.camera_preset))return 0;
+        } else if(field==PC_CAMERA_PRESET) {
+            if(!change)return profile.camera_preset;
+            int next=change>=100?std::clamp(change-100,0,2):(profile.camera_preset+(change<0?2:1))%3;
+            if(change<100&&!catherine::valid_camera_preset(next,profile.movement_preset))next=(next+(change<0?2:1))%3;
+            if(!catherine::change_camera_preset(profile.keyboard,profile.movement_preset,next))return 0;
+            profile.camera_preset=next;
         } else if(field==PC_SWAP_STICKS) {
             if(!change)return profile.swap_sticks;
             profile.swap_sticks=!profile.swap_sticks;
@@ -538,11 +635,11 @@ static int config_setting(unsigned field, int change) {
     }
 
     config.fullscreen = g_fullscreen;
+    if(g_fullscreen)config.exclusive_fullscreen=g_exclusive_requested.load();
     config.window_height = g_window_height;
     const unsigned draft = g_display_draft.load(std::memory_order_acquire);
     if (draft && (field == PC_MODE || field == PC_RESOLUTION || field == PC_APPLY)) {
-        config.fullscreen = (draft & 1) != 0;
-        config.window_height = int(draft >> 2);
+        catherine::apply_display_draft(config,draft);
     }
     const auto cycle = [change](const auto& options, int current, const auto& allowed) {
         const int size = int(std::size(options));
@@ -555,26 +652,26 @@ static int config_setting(unsigned field, int change) {
         }
         return index;
     };
-    constexpr int fps[] = {-1, 30, 60, 120, 240, 0};
+    constexpr int fps[] = {-1, 30, 40, 60, 120, 240, 0};
     constexpr int heights[] = {0, 720, 1080, 1440, 2160};
-    constexpr int aa[] = {0, 1, 2, 4, 8};
+    constexpr int aa[] = {0, 1, 3, 2, 4, 8, 16};
     constexpr int movies[] = {0, 60, 120, 240, -1};
     const auto any = [](int) { return true; };
     int index = 0;
     switch (field) {
     case PC_APPLY:
-        if (!draft) return 1;
+        if (!draft && !catherine::graphics_settings_pending()) return 1;
         g_display_draft.store(0, std::memory_order_release);
         break;
     case PC_FPS: index = cycle(fps, config.fps, any); config.fps = fps[index]; break;
-    case PC_MODE: index = config.fullscreen; if (change) config.fullscreen = !config.fullscreen; break;
+    case PC_MODE: index=int(catherine::display_mode(config));if(change)catherine::set_display_mode(config,(index+3+(change>0?1:-1))%3);break;
     case PC_RESOLUTION:
         if (config.fullscreen) return change ? 0 : 5;
         index = cycle(heights, config.window_height, [](int height) { return height <= max_window_height(g_window); });
         config.window_height = heights[index];
         break;
     case PC_AA:
-        index = cycle(aa, config.anti_aliasing, [](int samples) { return samples < 2 || (nvn::msaa_sample_mask() & samples); });
+        index = cycle(aa, config.anti_aliasing, [](int mode) { const int samples=catherine::anti_aliasing_samples(mode); return samples < 2 || (nvn::msaa_sample_mask() & samples); });
         config.anti_aliasing = aa[index];
         break;
     case PC_MOVIES: index = cycle(movies, config.movie_interpolation, any); config.movie_interpolation = movies[index]; break;
@@ -582,11 +679,13 @@ static int config_setting(unsigned field, int change) {
     }
     if (!change) return index;
     if (field == PC_MODE || field == PC_RESOLUTION) {
-        const unsigned next = config.fullscreen == g_fullscreen && config.window_height == g_window_height
-            ? 0 : 2 | unsigned(config.fullscreen) | (unsigned(config.window_height) << 2);
+        const unsigned active=g_fullscreen?(g_exclusive_requested.load()?2u:1u):0u;
+        const unsigned next = catherine::display_mode(config)==active && config.window_height == g_window_height
+            ? 0 : catherine::display_draft(config);
         g_display_draft.store(next, std::memory_order_release);
         return 1;
     }
+    if(field!=PC_APPLY)return catherine::store_host_settings(config,field==PC_FPS);
     const auto result = apply_window_settings(config);
     if (result == ConfigApply::Preview) {
         g_preview_deadline = GetTickCount64() + 15000;
@@ -614,7 +713,8 @@ static int pointer_field(unsigned field) {
     POINT point{};RECT client{};
     ContentPointer pointer;
     if(g_window&&!IsIconic(g_window)&&GetCursorPos(&point)&&ScreenToClient(g_window,&point)&&GetClientRect(g_window,&client))
-        pointer=content_pointer(point.x,point.y,client.right-client.left,client.bottom-client.top);
+        pointer=content_pointer(point.x,point.y,client.right-client.left,client.bottom-client.top,
+            catherine_dev_gui_input_blocked()?0:catherine_forced_aspect_ratio());
     if(field==0)return pointer.x;
     if(field==1)return pointer.y;
     return field==4&&pointer.inside;
@@ -636,7 +736,9 @@ extern "C" int catherine_dev_overlay_mouse(unsigned field) {
 
 extern "C" int catherine_menu_cursor_visible(void);
 extern "C" int catherine_config_setting(unsigned field, int change) {
+    if(const int result=catherine::graphics_menu_setting(field,change);result>=0)return result;
     if(field==PC_BINDING_PLAYER){if(change==1||change==2)g_binding_player.store(unsigned(change-1));return int(g_binding_player.load());}
+    if(field==PC_MENU_NAVIGATION_MODE){if(change)g_menu_navigation_mode.store(change==2);return g_menu_navigation_mode.load();}
     if(field==PC_INPUT_MENU_MODE){if(change){g_input_menu_mode.store(change==2);if(change==2)g_keyboard_glyph_player.store(0);}return g_input_menu_mode.load();}
     if(!perf_background_window()){if(field==PC_MENU_KEYBOARD_ALLOWED)return 1;}
     if(field==PC_MENU_KEYBOARD_ALLOWED)return 1;
@@ -646,10 +748,20 @@ extern "C" int catherine_config_setting(unsigned field, int change) {
     if (field == PC_APPLY_BUTTON) return !catherine_dev_gui_input_blocked() && g_apply_button.load(std::memory_order_relaxed);
     if (field == PC_RAW_PAD) return catherine_dev_gui_input_blocked()?0:g_raw_player_pad[g_binding_player.load()].load(std::memory_order_relaxed);
     if (field == PC_DUALSENSE) return prompt_input_layout()==InputLayout::PlayStation||prompt_input_layout()==InputLayout::PS4;
+    if (field == PC_TEXT_LANGUAGE) {auto config=catherine::host_settings();
+        const int count=catherine_text_language_count();int selected=0;
+        for(int i=0;i<count;++i)if(catherine_text_language_at(i)==config.text_language)selected=i;
+        if(change){const int next=change>=100?std::clamp(change-100,0,count-1):(selected+(change<0?count-1:1))%count;config.text_language=catherine_text_language_at(next);return catherine::store_host_settings(config);}return selected;}
+
     if (field == PC_BUTTON_PROMPTS) {auto config=catherine::host_settings();if(change){config.button_prompts=change>=100?std::clamp(change-100,0,4):(config.button_prompts+(change<0?4:1))%5;return catherine::store_host_settings(config);}return config.button_prompts;}
     if (field == PC_INPUT_LAYOUT) return int(active_input_layout());
-    if (field == PC_CAMERA_INPUT_LAYOUT) return int(g_p1_camera_layout.load(std::memory_order_acquire));
+    if (field == PC_CAMERA_INPUT_LAYOUT) {
+        const unsigned layout=g_p1_camera_layout.load(std::memory_order_acquire);
+        // Digital camera keys use native stick response and snap-back, never mouse retention.
+        return layout==0&&catherine::host_settings().camera_preset!=0?1:int(layout);
+    }
     if (field == PC_CURSOR_HIDDEN) {
+        if (perf_background_window()) change = 0;
         change = change && !catherine_menu_cursor_visible();
         if(g_hide_cursor.exchange(change!=0)!=bool(change) && g_window)
             PostMessageW(g_window,kCursorPolicy,0,0);
@@ -658,6 +770,7 @@ extern "C" int catherine_config_setting(unsigned field, int change) {
     if (field == PC_RAW_KEY){if(catherine_dev_gui_input_blocked())return 0;const unsigned k=g_raw_key.load();return k>=256&&GetTickCount64()>=g_wheel_until.load()?0:int(k);}
     if (!change && field>=PC_KEY_BINDING && field<PC_RESET_KEYBOARD)return int(catherine::input_profile(catherine::bindings_settings(),g_binding_player.load()).keyboard[field-PC_KEY_BINDING]);
     if(!change&&field==PC_MOVEMENT_PRESET)return catherine::input_profile(catherine::bindings_settings(),g_binding_player.load()).movement_preset;
+    if(!change&&field==PC_CAMERA_PRESET)return catherine::input_profile(catherine::bindings_settings(),g_binding_player.load()).camera_preset;
     if(!change&&field==PC_SWAP_STICKS)return catherine::input_profile(catherine::bindings_settings(),g_binding_player.load()).swap_sticks;
     if(field==PC_BINDINGS_DIRTY)return catherine::bindings_settings_dirty();
     if(field==PC_BINDINGS_ACTIVE)return catherine::bindings_settings_active();
@@ -667,17 +780,17 @@ extern "C" int catherine_config_setting(unsigned field, int change) {
     if (!change && (field <= PC_MOVIES || field == PC_PREVIEW || field == PC_APPLY)) {
         const auto config = catherine::host_settings();
         if (field == PC_PREVIEW && !g_pc_preview.load(std::memory_order_acquire)) return 0;
-        if (field == PC_FPS) return config.fps == -1 ? 0 : config.fps == 0 ? 5 : config.fps == 30 ? 1 : config.fps == 60 ? 2 : config.fps == 120 ? 3 : 4;
-        if (field == PC_AA) return config.anti_aliasing < 2 ? config.anti_aliasing : config.anti_aliasing == 2 ? 2 : config.anti_aliasing == 4 ? 3 : 4;
+        if (field == PC_FPS) return config.fps == -1 ? 0 : config.fps == 0 ? 6 : config.fps == 30 ? 1 : config.fps == 40 ? 2 : config.fps == 60 ? 3 : config.fps == 120 ? 4 : 5;
+        if (field == PC_AA) { const auto& modes=catherine::kAntiAliasingModes; return int(std::find(std::begin(modes),std::end(modes),config.anti_aliasing)-std::begin(modes)); }
         if (field == PC_MOVIES) return config.movie_interpolation == -1 ? 4 : config.movie_interpolation == 0 ? 0 : config.movie_interpolation == 60 ? 1 : config.movie_interpolation == 120 ? 2 : 3;
         const unsigned draft = g_display_draft.load(std::memory_order_acquire);
-        if (field == PC_APPLY) return draft != 0;
-        if (draft && field == PC_MODE) return draft & 1;
+        if (field == PC_APPLY) return draft != 0 || catherine::graphics_settings_pending();
+        if (draft && field == PC_MODE) return draft & 3;
         if (draft && field == PC_RESOLUTION) {
-            const unsigned height = draft >> 2;
-            return draft & 1 ? 5 : height == 0 ? 0 : height == 720 ? 1 : height == 1080 ? 2 : height == 1440 ? 3 : 4;
+            const unsigned height = draft >> 3;
+            return (draft & 3) ? 5 : height == 0 ? 0 : height == 720 ? 1 : height == 1080 ? 2 : height == 1440 ? 3 : 4;
         }
-        if (field == PC_MODE && !g_pc_preview.load(std::memory_order_acquire)) return config.fullscreen;
+        if (field == PC_MODE && !g_pc_preview.load(std::memory_order_acquire)) return int(catherine::display_mode(config));
         if (field == PC_RESOLUTION && !g_pc_preview.load(std::memory_order_acquire))
             return config.fullscreen ? 5 : config.window_height == 0 ? 0 : config.window_height == 720 ? 1 : config.window_height == 1080 ? 2 : config.window_height == 1440 ? 3 : 4;
     }
@@ -704,6 +817,7 @@ static void toggle_saved_fullscreen(HWND window) {
     update_render_resolution(window);
     auto config = catherine::host_settings();
     config.fullscreen = g_fullscreen;
+    request_exclusive(config.fullscreen&&config.exclusive_fullscreen);
     if (!catherine::store_host_settings(config)) log_line("Could not write Catherine's fullscreen setting");
 }
 #endif
@@ -716,13 +830,19 @@ static void keyboard_activity(unsigned keycode=0){
     if(keycode&&keycode<256)g_camera_keyboard_serial.fetch_add(1,std::memory_order_release);
 }
 static bool mouse_input(HRAWINPUT input){
+    if(perf_background_window())return true;
     RAWINPUT data{};UINT size=sizeof(data);
     if(GetRawInputData(input,RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==UINT(-1)||data.header.dwType!=RIM_TYPEMOUSE)return false;
     if(catherine_dev_gui_input_blocked()||GetForegroundWindow()!=g_window)return true;
     if(!(data.data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE)){
         const int x=data.data.mouse.lLastX,y=data.data.mouse.lLastY;
         g_mouse_dx.fetch_add(x,std::memory_order_relaxed);g_mouse_dy.fetch_add(y,std::memory_order_relaxed);
-        // Motion alone may be the user moving between monitors; clicks/keys choose the layout.
+        // Free bar look takes Auto ownership while its game window is focused.
+        // Menu pointers and explicitly assigned controllers retain their policy.
+        if((x || y) && catherine::host_settings().camera_preset==0 && catherine_ui_canvas_bar_hud() && !catherine_menu_cursor_visible()) {
+            g_camera_keyboard_serial.fetch_add(1,std::memory_order_release);
+            g_input_layout.store(unsigned(InputLayout::KeyboardMouse),std::memory_order_relaxed);
+        }
     }
     return true;
 }
@@ -756,13 +876,37 @@ static void update_mouse_cursor(HWND h) {
 }
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
+    // Distinguish the physical keypad from extended arrow keys with Num Lock off.
+    if(msg==WM_KEYDOWN||msg==WM_KEYUP||msg==WM_SYSKEYDOWN||msg==WM_SYSKEYUP){
+        const unsigned scan=(unsigned(l)>>16)&255u;
+        const int direction=scan==0x4b?0:scan==0x48?1:scan==0x4d?2:scan==0x50?3:-1;
+        if(direction>=0){const unsigned bit=1u<<(direction+((l&(1ll<<24))?4:0));
+            if(msg==WM_KEYDOWN||msg==WM_SYSKEYDOWN)g_camera_physical_keys.fetch_or(bit);
+            else g_camera_physical_keys.fetch_and(~bit);
+        }
+    }
     LRESULT dev_result=0;
     if(catherine_dev_gui_window_message(h,msg,w,l,&dev_result))return dev_result;
 #endif
     switch (msg) {
+        case kFirstFrameReady:
+            if(!headless() && !IsWindowVisible(h)) {
+                ShowWindow(h,perf_background_window()?SW_SHOWNOACTIVATE:SW_SHOW);
+                if(perf_background_window())
+                    SetWindowPos(h,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+                else SetForegroundWindow(h);
+            }
+            return 0;
+        case WM_ERASEBKGND:
+            if(!g_presented_frames.load(std::memory_order_relaxed)) {
+                RECT client;GetClientRect(h,&client);
+                FillRect(reinterpret_cast<HDC>(w),&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            }
+            return 1;
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
         case kCursorPolicy: update_mouse_cursor(h);return 0;
         case WM_MOUSEACTIVATE:
+            if(perf_background_window())return MA_NOACTIVATE;
             if(LOWORD(l)!=HTCLIENT){g_nonclient_mouse=true;update_mouse_cursor(h);}
             else if(!g_native_size_move)g_nonclient_mouse=false;
             break;  // Default activation may synchronously send WM_SETFOCUS.
@@ -775,7 +919,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         case WM_ENTERSIZEMOVE:
             g_native_size_move=true;g_nonclient_mouse=true;update_mouse_cursor(h);return 0;
         case WM_EXITSIZEMOVE:
-            g_native_size_move=false;g_nonclient_mouse=false;update_mouse_cursor(h);return 0;
+            g_native_size_move=false;g_nonclient_mouse=false;update_mouse_cursor(h);
+            if(g_display_ready) update_render_resolution(h);
+            return 0;
         case WM_SETCURSOR:
             if(LOWORD(l)!=HTCLIENT){g_nonclient_mouse=true;update_mouse_cursor(h);break;}
             if(!g_native_size_move)g_nonclient_mouse=false;
@@ -785,7 +931,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 #endif
         case WM_CLOSE:
             log("window closed");
-            ExitProcess(0);
+            exit_process(0);
         case WM_INPUT:
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
             if(!mouse_input(reinterpret_cast<HRAWINPUT>(l)))
@@ -798,6 +944,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             return 0;
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
         case WM_MOUSEWHEEL: {
+            if(perf_background_window())return 0;
             g_pointer_wheel_delta.fetch_add(GET_WHEEL_DELTA_WPARAM(w),std::memory_order_relaxed);
             const unsigned key=GET_WHEEL_DELTA_WPARAM(w)>0?catherine::kWheelUp:catherine::kWheelDown;
             keyboard_activity(key);g_wheel_key.store(key);g_wheel_until.store(GetTickCount64()+80);return 0;
@@ -822,7 +969,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             g_raw_key.store(0);break;
         case WM_KILLFOCUS:
             if(!perf_background_window()){ClipCursor(nullptr);SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));}
-            g_raw_key.store(0);g_wheel_until.store(0);g_mouse_dx.store(0);g_mouse_dy.store(0);break;
+            g_camera_physical_keys.store(0);g_raw_key.store(0);g_wheel_until.store(0);g_mouse_dx.store(0);g_mouse_dy.store(0);break;
 #endif
         case WM_TIMER:
             if (w == kFpsTimer) {
@@ -836,6 +983,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if(unsigned(w)==120)return keyboard_binding(unsigned(l));
             if(unsigned(w)==121)return LRESULT(keyboard_binding_version());
             return config_setting(unsigned(w),int(l));
+        case kExclusiveFailure:
+            if(!g_pc_preview.load()&&g_exclusive_requested.load()){
+                auto config=catherine::host_settings();config.exclusive_fullscreen=false;request_exclusive(false);
+                if(!catherine::store_host_settings(config))CATHERINE_ERROR("Settings","Could not save borderless fallback after exclusive fullscreen was unavailable");
+            }
+            return 0;
         case kExitGame:
             PostMessageW(h, WM_CLOSE, 0, 0);
             return 0;
@@ -847,6 +1000,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             refresh_window_monitor(h, true);
             break;
         case WM_SIZE:
+            if(g_display_ready && !g_native_size_move && w!=SIZE_MINIMIZED) update_render_resolution(h);
+            return 0;
 #endif
         case WM_KEYDOWN: {
             const bool first_press = !(l & (1ll << 30));
@@ -854,6 +1009,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if(first_press)keyboard_activity(unsigned(w));
 #endif
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
+            if(w==VK_F7){if(first_press)catherine::profile::toggle();return 0;}
+            if(w==VK_F12){if(first_press)catherine::screenshot::request();return 0;}
             if (w == VK_F9 || w == VK_F10) {
                 if (first_press) step_window_fps(w == VK_F10 ? 1 : -1);
                 return 0;
@@ -894,9 +1051,24 @@ static void window_thread(std::atomic<bool>* ready) {
     const std::wstring cls = widen(nx::game::kInfo.title) + L"Recomp";  // tools/capture.ps1 finds the window by it
     wc.lpszClassName = cls.c_str();
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     wc.hIcon = (HICON)LoadImageW(wc.hInstance, MAKEINTRESOURCEW(101), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
     RegisterClassW(&wc);
-    // The render resolution's aspect (NX_RESOLUTION, default 16:9), about 80% of the screen height, centred.
+    // Auto window size follows this display: 75% of its width and its own aspect.
+#ifdef CATHERINE_HIGH_REFRESH_BUILD
+    MONITORINFO launch_monitor{sizeof launch_monitor};
+    if(!GetMonitorInfoW(MonitorFromPoint(POINT{0,0},MONITOR_DEFAULTTOPRIMARY),&launch_monitor)) {
+        launch_monitor.rcMonitor={0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+        launch_monitor.rcWork=launch_monitor.rcMonitor;
+    }
+    const auto client=catherine::window_client_size(launch_monitor.rcMonitor.right-launch_monitor.rcMonitor.left,
+        launch_monitor.rcMonitor.bottom-launch_monitor.rcMonitor.top,0,catherine::host_settings().aspect_ratio);
+    RECT r{0,0,LONG(client.width),LONG(client.height)};
+    AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+    int w=r.right-r.left,h=r.bottom-r.top;
+    int x=launch_monitor.rcWork.left+(launch_monitor.rcWork.right-launch_monitor.rcWork.left-w)/2;
+    int y=launch_monitor.rcWork.top+(launch_monitor.rcWork.bottom-launch_monitor.rcWork.top-h)/2;
+#else
     unsigned rw = 16, rh = 9;
     if (const char* r = std::getenv("NX_RESOLUTION")) std::sscanf(r, "%ux%u", &rw, &rh);
     int sh = GetSystemMetrics(SM_CYSCREEN);
@@ -905,8 +1077,10 @@ static void window_thread(std::atomic<bool>* ready) {
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     int w = r.right - r.left, h = r.bottom - r.top;
     int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (sh - h) / 2;
+#endif
     // NX_HEADLESS: created hidden (the surface still needs a window), never brought to the front.
-    const DWORD style = (headless() || perf_background_window()) ? (kWindowed & ~WS_VISIBLE) : kWindowed;
+    // Size and configure the surface while hidden; reveal it after the first present.
+    const DWORD style = kWindowed & ~WS_VISIBLE;
     g_window = CreateWindowExW(perf_background_window()?WS_EX_NOACTIVATE:0,wc.lpszClassName, widen(nx::game::kInfo.title).c_str(), style,
                              std::max(0, x), std::max(0, y), w, h, nullptr, nullptr, wc.hInstance, nullptr);
     if (g_window) {
@@ -923,21 +1097,16 @@ static void window_thread(std::atomic<bool>* ready) {
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     const auto config = catherine::host_settings();
     if (g_window) {
-        if (config.window_height && resize_window(g_window, config.window_height))
+        if (resize_window(g_window, config.window_height))
             g_window_height = config.window_height;
         if (fullscreen ? *fullscreen == '1' : config.fullscreen) toggle_fullscreen(g_window);
+        request_exclusive(g_fullscreen&&config.exclusive_fullscreen);
         g_display_ready = true;
         refresh_window_monitor(g_window, true);
     }
 #else
     if (!headless() && fullscreen && *fullscreen == '1' && g_window) toggle_fullscreen(g_window);
 #endif
-    if (!headless()) {
-        if(perf_background_window()) {
-            ShowWindow(g_window,SW_SHOWNOACTIVATE);
-            SetWindowPos(g_window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-        } else SetForegroundWindow(g_window);
-    }
     *ready = true;
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
@@ -1036,7 +1205,7 @@ static void suppress_overlay_game_input(PadState (&players)[2]) {
 static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2]) {
     auto config=catherine::host_settings();
     std::vector<ControllerSnapshot> controllers;
-    for(const auto&device:g_dualsense.snapshots())controllers.push_back({device.identity,device.name,device.state,InputLayout::PlayStation});
+    for(const auto&device:g_dualsense.snapshots())controllers.push_back({device.identity,device.name,device.state,InputLayout::PlayStation,~0u,device.bluetooth});
     const bool has_direct_dualsense=!controllers.empty();
     bool wgi_available=false;
     for(const auto&device:windows_controllers(wgi_available)){
@@ -1057,7 +1226,7 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
                 endpoint.pop_back();identity="xinput-audio:"+endpoint;
             }
         }
-        controllers.push_back({identity,"Xbox Controller "+std::to_string(slot+1),state,InputLayout::Xbox});
+        controllers.push_back({identity,"Xbox Controller "+std::to_string(slot+1),state,InputLayout::Xbox,slot});
     }
     std::sort(controllers.begin(),controllers.end(),[](const auto&a,const auto&b){return a.identity<b.identity;});
     // Number identical direct devices without replacing their persistent identity.
@@ -1079,11 +1248,17 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
         if(!focused)return false;
         if(vk>=256)return g_wheel_key.load()==vk&&GetTickCount64()<g_wheel_until.load();
         if(vk==VK_RETURN&&(key(VK_MENU)||g_block_return.load()))return false;
+        const unsigned physical=g_camera_physical_keys.load();
+        const int direction=vk==100||vk==37?0:vk==104||vk==38?1:vk==102||vk==39?2:vk==98||vk==40?3:-1;
+        if(direction>=0){
+            if(vk>=98)return (physical&(1u<<direction))||(GetAsyncKeyState(int(vk))&0x8000);
+            return (physical&(1u<<(direction+4)))||((GetAsyncKeyState(int(vk))&0x8000)&&!(physical&(1u<<direction)));
+        }
         return (GetAsyncKeyState(int(vk))&0x8000)!=0;
     };
     if(!key(VK_RETURN))g_block_return.store(false,std::memory_order_release);
     PadState keyboard[2]{};
-    for(unsigned i=0;i<2;++i)keyboard_mouse_pad(keyboard[i],catherine::input_profile(config,i).keyboard,held,MouseLookFilter::axis(mouse.x),MouseLookFilter::axis(mouse.y));
+    for(unsigned i=0;i<2;++i)keyboard_mouse_pad(keyboard[i],catherine::input_profile(config,i).keyboard,held,MouseLookFilter::axis(mouse.x),MouseLookFilter::axis(mouse.y),catherine::input_profile(config,i).camera_preset);
     static std::map<std::string,uint64_t> previous;
     for(const auto&device:controllers){
         if(device.state.buttons&~previous[device.identity]){
@@ -1095,6 +1270,19 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
         if(std::none_of(controllers.begin(),controllers.end(),[&](const auto&d){return d.identity==it->first;}))it=previous.erase(it);else ++it;
     }
     const auto p1_source=g_p1_input_owner.select(config.input_devices[0],controllers,g_camera_keyboard_serial.load(std::memory_order_acquire),0);
+    rumble::Motors motors[2];
+    rumble::sample(focused, motors);
+    rumble::Target targets[2];
+    for (unsigned player=0; player<2; ++player) {
+        if (!motors[player]) continue;
+        const auto& stored = config.input_devices[player];
+        const auto& id = stored=="auto" ? p1_source.identity : stored;
+        for (const auto& device : controllers) if (device.identity==id) {
+            targets[player]={id,device.xinput_slot,device.bluetooth};
+            break;
+        }
+    }
+    rumble::dispatcher.update(targets, motors);
     static uint64_t mouse_source_generation=0;
     if(mouse_source_generation!=p1_source.generation){
         mouse.x=mouse.y=0;
@@ -1102,7 +1290,12 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
         mouse_source_generation=p1_source.generation;
     }
     std::vector<PadState> raw_controllers;for(const auto&device:controllers)raw_controllers.push_back(device.state);
-    sample_overlay_controller(catherine::menu_input_pad(PadState{},raw_controllers,config.bindings,config.swap_sticks));
+    static catherine::MenuNavigationFilter menu_filter;
+    const bool navigation=g_menu_navigation_mode.load(std::memory_order_relaxed);
+    const bool gameplay_keyboard_look=p1_source.layout==InputLayout::KeyboardMouse &&
+        !catherine_menu_cursor_visible() && !catherine_dev_gui_input_blocked();
+    const auto menu_sample=menu_filter.sample(menus||navigation||catherine_dev_gui_input_blocked(),keyboard[0],controllers,config.bindings,config.swap_sticks,gameplay_keyboard_look);
+    sample_overlay_controller(menu_sample.controllers);
     const unsigned raw_all=catherine::raw_capture_buttons(raw_controllers);
     g_raw_pad.store(raw_all,std::memory_order_relaxed);
     const auto mapped=[&](const ControllerSnapshot&device,unsigned player){
@@ -1119,8 +1312,18 @@ static void read_player_pads_native(PadState (&players)[2],bool (&connected)[2])
     }
     if(menus){
         // Main menus accept every source through P1's applied profile, independent of ownership.
-        players[0]=catherine::menu_input_pad(keyboard[0],raw_controllers,config.bindings,config.swap_sticks);
+        players[0]=menu_sample.combined;
         // P2's native character-select ring also uses P1 controls in menus.
+    }
+    // Pause, save and two-player selectors retain each player's assigned source.
+    static catherine::MenuNavigationFilter assigned_filters[2];
+    for(unsigned player=0;player<2;++player){
+        const auto&stored=config.input_devices[player];const auto&id=stored=="auto"?p1_source.identity:stored;
+        std::vector<catherine::MenuControllerInput> assigned;
+        for(const auto&device:controllers)if(device.identity==id)assigned.push_back({device.identity,device.state});
+        const auto&profile=catherine::input_profile(config,player);
+        const auto filtered=assigned_filters[player].sample(navigation&&!menus,id=="keyboard"?keyboard[player]:PadState{},assigned,profile.bindings,profile.swap_sticks,player==0&&gameplay_keyboard_look);
+        if(navigation&&!menus)players[player]=filtered.combined;
     }
     g_p1_camera_layout.store(unsigned(p1_source.layout),std::memory_order_release);
     g_p1_prompt_assigned.store(config.input_devices[0]!="auto",std::memory_order_release);
@@ -1171,7 +1374,13 @@ void read_player_pads(PadState (&players)[2],bool (&connected)[2]) {
     if((bench->key&&bench->key!=previous_key)||bench->pointer_click!=previous_click){g_input_layout.store(unsigned(InputLayout::KeyboardMouse));g_keyboard_press_serial.fetch_add(1);}
     if((bench->key&&bench->key<256&&bench->key!=previous_key)||bench->pointer_click!=previous_click)g_camera_keyboard_serial.fetch_add(1,std::memory_order_release);
     previous_key=bench->key;previous_click=bench->pointer_click;
-    if(bench->serial!=previous_serial){g_mouse_dx.fetch_add(bench->mouse_x);g_mouse_dy.fetch_add(bench->mouse_y);previous_serial=bench->serial;}
+    if(bench->serial!=previous_serial){
+        g_mouse_dx.fetch_add(bench->mouse_x);g_mouse_dy.fetch_add(bench->mouse_y);previous_serial=bench->serial;
+        if((bench->mouse_x || bench->mouse_y) && config.camera_preset==0 && catherine_ui_canvas_bar_hud() && !catherine_menu_cursor_visible()) {
+            g_camera_keyboard_serial.fetch_add(1,std::memory_order_release);
+            g_input_layout.store(unsigned(InputLayout::KeyboardMouse),std::memory_order_relaxed);
+        }
+    }
     static auto last=std::chrono::steady_clock::now();const auto now=std::chrono::steady_clock::now();
     const double dt=std::chrono::duration<double>(now-last).count();last=now;
     static MouseLookFilter mouse;
@@ -1185,7 +1394,7 @@ void read_player_pads(PadState (&players)[2],bool (&connected)[2]) {
     };
     if(!key(VK_RETURN))g_block_return.store(false,std::memory_order_release);
     PadState keyboard[2]{};
-    for(unsigned i=0;i<2;++i)keyboard_mouse_pad(keyboard[i],catherine::input_profile(config,i).keyboard,held,MouseLookFilter::axis(mouse.x),MouseLookFilter::axis(mouse.y));
+    for(unsigned i=0;i<2;++i)keyboard_mouse_pad(keyboard[i],catherine::input_profile(config,i).keyboard,held,MouseLookFilter::axis(mouse.x),MouseLookFilter::axis(mouse.y),catherine::input_profile(config,i).camera_preset);
     static std::map<std::string,uint64_t> previous;
     for(const auto&device:controllers){
         if(device.state.buttons&~previous[device.identity]){
@@ -1204,7 +1413,12 @@ void read_player_pads(PadState (&players)[2],bool (&connected)[2]) {
         mouse_source_generation=p1_source.generation;
     }
     std::vector<PadState> raw_controllers;for(const auto&device:controllers)raw_controllers.push_back(device.state);
-    sample_overlay_controller(catherine::menu_input_pad(PadState{},raw_controllers,config.bindings,config.swap_sticks));
+    static catherine::MenuNavigationFilter menu_filter;
+    const bool navigation=g_menu_navigation_mode.load(std::memory_order_relaxed);
+    const bool gameplay_keyboard_look=p1_source.layout==InputLayout::KeyboardMouse &&
+        !catherine_menu_cursor_visible() && !catherine_dev_gui_input_blocked();
+    const auto menu_sample=menu_filter.sample(menus||navigation||catherine_dev_gui_input_blocked(),keyboard[0],controllers,config.bindings,config.swap_sticks,gameplay_keyboard_look);
+    sample_overlay_controller(menu_sample.controllers);
     const unsigned raw_all=catherine::raw_capture_buttons(raw_controllers);
     g_raw_pad.store(raw_all,std::memory_order_relaxed);
     const auto mapped=[&](const ControllerSnapshot&device,unsigned player){
@@ -1221,8 +1435,18 @@ void read_player_pads(PadState (&players)[2],bool (&connected)[2]) {
     }
     if(menus){
         // Main menus accept every source through P1's applied profile, independent of ownership.
-        players[0]=catherine::menu_input_pad(keyboard[0],raw_controllers,config.bindings,config.swap_sticks);
+        players[0]=menu_sample.combined;
         // P2's native character-select ring also uses P1 controls in menus.
+    }
+    // Pause, save and two-player selectors retain each player's assigned source.
+    static catherine::MenuNavigationFilter assigned_filters[2];
+    for(unsigned player=0;player<2;++player){
+        const auto&stored=config.input_devices[player];const auto&id=stored=="auto"?p1_source.identity:stored;
+        std::vector<catherine::MenuControllerInput> assigned;
+        for(const auto&device:controllers)if(device.identity==id)assigned.push_back({device.identity,device.state});
+        const auto&profile=catherine::input_profile(config,player);
+        const auto filtered=assigned_filters[player].sample(navigation&&!menus,id=="keyboard"?keyboard[player]:PadState{},assigned,profile.bindings,profile.swap_sticks,player==0&&gameplay_keyboard_look);
+        if(navigation&&!menus)players[player]=filtered.combined;
     }
     g_p1_camera_layout.store(unsigned(p1_source.layout),std::memory_order_release);
     g_p1_prompt_assigned.store(config.input_devices[0]!="auto",std::memory_order_release);
@@ -1296,7 +1520,7 @@ IXAudio2* g_xa = nullptr;
 IXAudio2SourceVoice* g_voice = nullptr;
 Voice g_callback;
 
-void trace_audio_submit(size_t bytes, const XAUDIO2_VOICE_STATE& before) {
+void trace_audio_submit(const void* data, size_t bytes, const XAUDIO2_VOICE_STATE& before) {
     const uint64_t total = g_audio_trace.submitted_frames.fetch_add(bytes / g_frame_bytes, std::memory_order_relaxed) + bytes / g_frame_bytes;
     if (!before.BuffersQueued) g_audio_trace.empty_submissions.fetch_add(1, std::memory_order_relaxed);
     const uint64_t now = monotonic_ns();
@@ -1311,13 +1535,19 @@ void trace_audio_submit(size_t bytes, const XAUDIO2_VOICE_STATE& before) {
         !g_audio_trace.next_report_ns.compare_exchange_strong(due, now + 2000000000, std::memory_order_relaxed)) return;
 
     g_audio_trace.reports.fetch_add(1, std::memory_order_relaxed);
+    unsigned peak = 0;
+    const auto* pcm = static_cast<const int16_t*>(data);
+    for (size_t i=0; i<bytes/sizeof(int16_t); ++i) {
+        const int sample=pcm[i];
+        peak=std::max(peak, unsigned(sample<0?-sample:sample));
+    }
     XAUDIO2_VOICE_STATE after{};
     g_voice->GetState(&after);
-    std::fprintf(stderr, "XAudio2 t=%.1fs frames=%zu submitted=%llu played=%llu depth=%u->%u empty=%u underruns=%u missing=%llu max_gap=%.1fms error=%#lx\n",
+    std::fprintf(stderr, "XAudio2 t=%.1fs frames=%zu submitted=%llu played=%llu depth=%u->%u empty=%u underruns=%u missing=%llu max_gap=%.1fms error=%#lx pcm_peak=%u\n",
                  double(now - g_audio_trace.opened_ns) / 1e9, bytes / g_frame_bytes, total, after.SamplesPlayed,
                  before.BuffersQueued, after.BuffersQueued, g_audio_trace.empty_submissions.exchange(0),
                  g_audio_trace.underruns.exchange(0), g_audio_trace.missing_frames.exchange(0),
-                 double(g_audio_trace.max_gap_ns.exchange(0)) / 1e6, g_audio_trace.error.load());
+                 double(g_audio_trace.max_gap_ns.exchange(0)) / 1e6, g_audio_trace.error.load(), peak);
 }
 
 }  // namespace
@@ -1399,7 +1629,7 @@ bool audio_submit(const void* data, size_t bytes, void* ctx) {
         delete p;
         return false;
     }
-    if (g_audio_trace.enabled) trace_audio_submit(bytes, before);
+    if (g_audio_trace.enabled) trace_audio_submit(data, bytes, before);
     return true;
 }
 

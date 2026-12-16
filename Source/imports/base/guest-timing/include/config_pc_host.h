@@ -4,7 +4,7 @@
 
 enum {
     PC_FPS, PC_MODE, PC_RESOLUTION, PC_AA, PC_MOVIES,
-    PC_DISPLAY_ROWS,
+    PC_DISPLAY_ROWS = 5,
     PC_BINDING = 16, PC_RESET_BINDINGS = 32,
     PC_PREVIEW, PC_KEEP, PC_REVERT, PC_RAW_PAD, PC_DUALSENSE, PC_APPLY, PC_DISCARD_DRAFT, PC_APPLY_BUTTON,
     PC_CONFIG_BEGIN, PC_CONFIG_SAVE, PC_CONFIG_END, PC_INPUT_LAYOUT, PC_RAW_KEY, PC_CURSOR_HIDDEN,
@@ -13,7 +13,12 @@ enum {
     PC_MOVEMENT_PRESET, PC_SWAP_STICKS, PC_BINDINGS_ACTIVE,
     PC_BINDING_PLAYER = 107, PC_PLAYER1_DEVICE, PC_PLAYER2_DEVICE, PC_INPUT_DEVICE_COUNT,
     PC_INPUT_MENU_MODE, PC_MENU_KEYBOARD_ALLOWED, PC_CONNECTED_PLAYERS,
-    PC_CAMERA_INPUT_LAYOUT, PC_BUTTON_PROMPTS
+    PC_CAMERA_INPUT_LAYOUT, PC_BUTTON_PROMPTS, PC_TEXT_LANGUAGE, PC_MENU_NAVIGATION_MODE,
+    // 120/121 are retained by the private keyboard diagnostic message ABI.
+    PC_CAMERA_PRESET = 122,
+    PC_VSYNC = 128, PC_INTERNAL_RESOLUTION, PC_SHADOW_RESOLUTION, PC_SHADOW_FILTERING,
+    PC_ANISOTROPIC_FILTERING, PC_DOF_QUALITY, PC_DISTORTION_FILTER, PC_SUPERSAMPLING, PC_FPS_COUNTER, PC_CLASSIC_FONT, PC_SKIP_INTRO,
+    PC_DISABLE_CUTSCENE_WATERMARK = 144, PC_CUTSCENE_SUBTITLES, PC_FMV_SUBTITLES, PC_MUSIC_VOLUME, PC_VOICE_VOLUME
 };
 
 #ifdef __cplusplus
@@ -48,6 +53,21 @@ int catherine_dev_enabled(void);
 /* The guest calls these only with its initialized game-system object. */
 void catherine_load_native_config(unsigned char *game, int load_campaign_defaults);
 int catherine_save_native_config(const unsigned char *game, int campaign_options_editable);
+#ifdef __cplusplus
+}
+#endif
+
+/* Native UI groups share one canvas; they never inherit gameplay HUD anchors. */
+enum { CATHERINE_UI_ROOT=1u, CATHERINE_UI_SAVE=2u, CATHERINE_UI_PHONE_SAVE=4u,
+       CATHERINE_UI_MESSAGE=8u, CATHERINE_UI_FIELD=16u,
+       CATHERINE_UI_STAGE_PRESENTATION=32u, CATHERINE_UI_STAGE_WORLD=64u, CATHERINE_UI_BAR=128u, CATHERINE_UI_PUZZLE_HUD=256u, CATHERINE_UI_ARCADE=512u, CATHERINE_UI_PIANO=1024u };
+#ifdef __cplusplus
+extern "C" {
+#endif
+void catherine_ui_canvas_set(unsigned owner, int active);
+int catherine_ui_canvas_centered(void);
+int catherine_menu_navigation_active(void);
+void catherine_menu_navigation_set(unsigned owner, int active);
 #ifdef __cplusplus
 }
 #endif

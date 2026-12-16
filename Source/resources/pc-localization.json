@@ -1,0 +1,1965 @@
+{
+  "languages": [
+    "en",
+    "fr",
+    "de",
+    "it",
+    "es",
+    "ja",
+    "zh-TW",
+    "ko",
+    "ru"
+  ],
+  "strings": {
+    "Text Language": {
+      "fr": "Langue du texte",
+      "de": "Textsprache",
+      "it": "Lingua del testo",
+      "es": "Idioma del texto",
+      "ja": "表示言語",
+      "zh-TW": "文字語言",
+      "ko": "텍스트 언어",
+      "ru": "Язык текста"
+    },
+    "Frame-rate Limit": {
+      "fr": "Limite d'images/s",
+      "de": "Bildratenlimit",
+      "it": "Limite fotogrammi",
+      "es": "Límite de FPS",
+      "ja": "フレームレート上限",
+      "zh-TW": "影格率上限",
+      "ko": "프레임 속도 제한",
+      "ru": "Ограничение FPS"
+    },
+    "Display Mode": {
+      "fr": "Mode d'affichage",
+      "de": "Anzeigemodus",
+      "it": "Modalità schermo",
+      "es": "Modo de pantalla",
+      "ja": "画面モード",
+      "zh-TW": "顯示模式",
+      "ko": "화면 모드",
+      "ru": "Режим экрана"
+    },
+    "Resolution": {
+      "fr": "Résolution",
+      "de": "Auflösung",
+      "it": "Risoluzione",
+      "es": "Resolución",
+      "ja": "解像度",
+      "zh-TW": "解析度",
+      "ko": "해상도",
+      "ru": "Разрешение"
+    },
+    "Anti-aliasing": {
+      "fr": "Anticrénelage",
+      "de": "Kantenglättung",
+      "it": "Antialiasing",
+      "es": "Suavizado",
+      "ja": "アンチエイリアス",
+      "zh-TW": "反鋸齒",
+      "ko": "안티앨리어싱",
+      "ru": "Сглаживание"
+    },
+    "FMV Interpolation": {
+      "fr": "Interpolation vidéo",
+      "de": "Videointerpolation",
+      "it": "Interpolazione video",
+      "es": "Interpolación de vídeo",
+      "ja": "ムービー補間",
+      "zh-TW": "影片補幀",
+      "ko": "동영상 프레임 보간",
+      "ru": "Интерполяция видео"
+    },
+    "Button Prompts": {
+      "fr": "Icônes des touches",
+      "de": "Tastensymbole",
+      "it": "Icone dei comandi",
+      "es": "Iconos de botones",
+      "ja": "ボタン表示",
+      "zh-TW": "按鍵圖示",
+      "ko": "버튼 아이콘",
+      "ru": "Подсказки кнопок"
+    },
+    "Auto": {
+      "fr": "Auto",
+      "de": "Auto",
+      "it": "Auto",
+      "es": "Auto",
+      "ja": "自動",
+      "zh-TW": "自動",
+      "ko": "자동",
+      "ru": "Авто"
+    },
+    "Unlimited": {
+      "fr": "Illimité",
+      "de": "Unbegrenzt",
+      "it": "Illimitato",
+      "es": "Sin límite",
+      "ja": "無制限",
+      "zh-TW": "無上限",
+      "ko": "무제한",
+      "ru": "Без ограничений"
+    },
+    "Windowed": {
+      "fr": "Fenêtré",
+      "de": "Fenster",
+      "it": "Finestra",
+      "es": "Ventana",
+      "ja": "ウィンドウ",
+      "zh-TW": "視窗",
+      "ko": "창 모드",
+      "ru": "Оконный"
+    },
+    "Fullscreen": {
+      "fr": "Plein écran",
+      "de": "Vollbild",
+      "it": "Schermo intero",
+      "es": "Pantalla completa",
+      "ja": "フルスクリーン",
+      "zh-TW": "全螢幕",
+      "ko": "전체 화면",
+      "ru": "Полноэкранный"
+    },
+    "Desktop": {
+      "fr": "Bureau",
+      "de": "Desktop",
+      "it": "Desktop",
+      "es": "Escritorio",
+      "ja": "デスクトップ",
+      "zh-TW": "桌面",
+      "ko": "바탕 화면",
+      "ru": "Рабочий стол"
+    },
+    "Off": {
+      "fr": "Non",
+      "de": "Aus",
+      "it": "No",
+      "es": "No",
+      "ja": "オフ",
+      "zh-TW": "關閉",
+      "ko": "끄기",
+      "ru": "Выкл."
+    },
+    "On": {
+      "fr": "Oui",
+      "de": "Ein",
+      "it": "Sì",
+      "es": "Sí",
+      "ja": "オン",
+      "zh-TW": "開啟",
+      "ko": "켜기",
+      "ru": "Вкл."
+    },
+    "Match": {
+      "fr": "Identique au jeu",
+      "de": "Wie im Spiel",
+      "it": "Come il gioco",
+      "es": "Como el juego",
+      "ja": "ゲームに合わせる",
+      "zh-TW": "配合遊戲",
+      "ko": "게임에 맞춤",
+      "ru": "Как в игре"
+    },
+    "Safety": {
+      "fr": "Sans risque",
+      "de": "Sicher",
+      "it": "Sicurezza",
+      "es": "Seguro",
+      "ja": "セーフティ",
+      "zh-TW": "安全",
+      "ko": "세이프티",
+      "ru": "Безопасно"
+    },
+    "Easy": {
+      "fr": "Facile",
+      "de": "Leicht",
+      "it": "Facile",
+      "es": "Fácil",
+      "ja": "イージー",
+      "zh-TW": "簡單",
+      "ko": "이지",
+      "ru": "Легко"
+    },
+    "Normal": {
+      "fr": "Normal",
+      "de": "Normal",
+      "it": "Normale",
+      "es": "Normal",
+      "ja": "ノーマル",
+      "zh-TW": "普通",
+      "ko": "노멀",
+      "ru": "Стандартн."
+    },
+    "Hard": {
+      "fr": "Difficile",
+      "de": "Schwer",
+      "it": "Difficile",
+      "es": "Difícil",
+      "ja": "ハード",
+      "zh-TW": "困難",
+      "ko": "하드",
+      "ru": "Трудно"
+    },
+    "Classic": {
+      "fr": "Classique",
+      "de": "Klassisch",
+      "it": "Classico",
+      "es": "Clásico",
+      "ja": "クラシック",
+      "zh-TW": "經典",
+      "ko": "클래식",
+      "ru": "Стандартные"
+    },
+    "Remix": {
+      "fr": "Remix",
+      "de": "Remix",
+      "it": "Remix",
+      "es": "Remix",
+      "ja": "アレンジ",
+      "zh-TW": "混合",
+      "ko": "어레인지",
+      "ru": "Ремикс"
+    },
+    "Config Bindings": {
+      "fr": "Configurer les touches",
+      "de": "Tastenbelegung",
+      "it": "Configura comandi",
+      "es": "Asignar controles",
+      "ja": "キー割り当て",
+      "zh-TW": "設定按鍵",
+      "ko": "버튼 설정",
+      "ru": "Настройка управления"
+    },
+    "Player 1": {
+      "fr": "Joueur 1",
+      "de": "Spieler 1",
+      "it": "Giocatore 1",
+      "es": "Jugador 1",
+      "ja": "プレイヤー１",
+      "zh-TW": "玩家１",
+      "ko": "플레이어 1",
+      "ru": "Игрок 1"
+    },
+    "Player 2": {
+      "fr": "Joueur 2",
+      "de": "Spieler 2",
+      "it": "Giocatore 2",
+      "es": "Jugador 2",
+      "ja": "プレイヤー２",
+      "zh-TW": "玩家２",
+      "ko": "플레이어 2",
+      "ru": "Игрок 2"
+    },
+    "Player 1: Keyboard & Mouse": {
+      "fr": "Joueur 1 : clavier et souris",
+      "de": "Spieler 1: Tastatur und Maus",
+      "it": "Giocatore 1: tastiera e mouse",
+      "es": "Jugador 1: teclado y ratón",
+      "ja": "プレイヤー１：キーボードとマウス",
+      "zh-TW": "玩家１：鍵盤與滑鼠",
+      "ko": "플레이어 1: 키보드 및 마우스",
+      "ru": "Игрок 1: Клавиатура и мышь"
+    },
+    "Player 2: Keyboard & Mouse": {
+      "fr": "Joueur 2 : clavier et souris",
+      "de": "Spieler 2: Tastatur und Maus",
+      "it": "Giocatore 2: tastiera e mouse",
+      "es": "Jugador 2: teclado y ratón",
+      "ja": "プレイヤー２：キーボードとマウス",
+      "zh-TW": "玩家２：鍵盤與滑鼠",
+      "ko": "플레이어 2: 키보드 및 마우스",
+      "ru": "Игрок 2: Клавиатура и мышь"
+    },
+    "Controller": {
+      "fr": "Manette",
+      "de": "Controller",
+      "it": "Controller",
+      "es": "Mando",
+      "ja": "コントローラー",
+      "zh-TW": "控制器",
+      "ko": "컨트롤러",
+      "ru": "Геймпад"
+    },
+    "Keyboard & Mouse": {
+      "fr": "Clavier et souris",
+      "de": "Tastatur und Maus",
+      "it": "Tastiera e mouse",
+      "es": "Teclado y ratón",
+      "ja": "キーボードとマウス",
+      "zh-TW": "鍵盤與滑鼠",
+      "ko": "키보드 및 마우스",
+      "ru": "Клавиатура и мышь"
+    },
+    "None": {
+      "fr": "Aucun",
+      "de": "Kein Gerät",
+      "it": "Nessuno",
+      "es": "Ninguno",
+      "ja": "なし",
+      "zh-TW": "無",
+      "ko": "없음",
+      "ru": "Нет"
+    },
+    "Arrow Keys": {
+      "fr": "Flèches",
+      "de": "Pfeiltasten",
+      "it": "Frecce",
+      "es": "Flechas",
+      "ja": "方向キー",
+      "zh-TW": "方向鍵",
+      "ko": "방향키",
+      "ru": "Arrow Keys"
+    },
+    "Movement": {
+      "fr": "Déplacement",
+      "de": "Bewegung",
+      "it": "Movimento",
+      "es": "Movimiento",
+      "ja": "移動",
+      "zh-TW": "移動",
+      "ko": "이동",
+      "ru": "Движение"
+    },
+    "Grab / Talk / Select": {
+      "fr": "Saisir / Parler / Choisir",
+      "de": "Greifen / Reden / Wählen",
+      "it": "Afferra / Parla / Scegli",
+      "es": "Agarrar / Hablar / Elegir",
+      "ja": "つかむ／話す／決定",
+      "zh-TW": "抓取／交談／選擇",
+      "ko": "잡기 / 대화 / 선택",
+      "ru": "Схватить / Говорить / Выбрать"
+    },
+    "Drop / Cancel": {
+      "fr": "Lâcher / Annuler",
+      "de": "Loslassen / Abbrechen",
+      "it": "Lascia / Annulla",
+      "es": "Soltar / Cancelar",
+      "ja": "手を離す／キャンセル",
+      "zh-TW": "放手／取消",
+      "ko": "놓기 / 취소",
+      "ru": "Отпустить / Отменить"
+    },
+    "Open Phone / Apply": {
+      "fr": "Téléphone / Appliquer",
+      "de": "Telefon / Anwenden",
+      "it": "Telefono / Applica",
+      "es": "Teléfono / Aplicar",
+      "ja": "携帯電話／適用",
+      "zh-TW": "開啟手機／套用",
+      "ko": "휴대전화 / 적용",
+      "ru": "Телефон / Применить"
+    },
+    "Use Item / Sip Drink": {
+      "fr": "Objet / Boire",
+      "de": "Gegenstand / Trinken",
+      "it": "Oggetto / Bevi",
+      "es": "Objeto / Beber",
+      "ja": "アイテム使用／飲む",
+      "zh-TW": "使用道具／喝一口",
+      "ko": "아이템 사용 / 마시기",
+      "ru": "Предмет / Выпить"
+    },
+    "Left Stick Press": {
+      "fr": "Clic stick gauche",
+      "de": "Linken Stick drücken",
+      "it": "Premi stick sinistro",
+      "es": "Pulsar stick izquierdo",
+      "ja": "左スティック押し込み",
+      "zh-TW": "按下左搖桿",
+      "ko": "왼쪽 스틱 누르기",
+      "ru": "Нажатие левого стика"
+    },
+    "Right Stick Press": {
+      "fr": "Clic stick droit",
+      "de": "Rechten Stick drücken",
+      "it": "Premi stick destro",
+      "es": "Pulsar stick derecho",
+      "ja": "右スティック押し込み",
+      "zh-TW": "按下右搖桿",
+      "ko": "오른쪽 스틱 누르기",
+      "ru": "Нажатие правого стика"
+    },
+    "Undo / Previous Tab": {
+      "fr": "Annuler / Onglet précédent",
+      "de": "Rückgängig / Voriger Tab",
+      "it": "Annulla / Scheda prec.",
+      "es": "Deshacer / Pestaña ant.",
+      "ja": "アンドゥ／前のタブ",
+      "zh-TW": "返回一步／上一分頁",
+      "ko": "되돌리기 / 이전 탭",
+      "ru": "Отмена хода / Предыдущая вкладка"
+    },
+    "Autoplay / Next Tab": {
+      "fr": "Auto / Onglet suivant",
+      "de": "Autospiel / Nächster Tab",
+      "it": "Autoplay / Scheda succ.",
+      "es": "Auto / Pestaña sig.",
+      "ja": "オートプレイ／次のタブ",
+      "zh-TW": "自動遊玩／下一分頁",
+      "ko": "자동 플레이 / 다음 탭",
+      "ru": "Автоигра / Следующая вкладка"
+    },
+    "Left Trigger Action": {
+      "fr": "Gâchette gauche",
+      "de": "Linker Trigger",
+      "it": "Grilletto sinistro",
+      "es": "Gatillo izquierdo",
+      "ja": "左トリガー操作",
+      "zh-TW": "左扳機動作",
+      "ko": "왼쪽 트리거 동작",
+      "ru": "Действие левого триггера"
+    },
+    "Right Trigger Action": {
+      "fr": "Gâchette droite",
+      "de": "Rechter Trigger",
+      "it": "Grilletto destro",
+      "es": "Gatillo derecho",
+      "ja": "右トリガー操作",
+      "zh-TW": "右扳機動作",
+      "ko": "오른쪽 트리거 동작",
+      "ru": "Действие правого триггера"
+    },
+    "Pause / Menu": {
+      "fr": "Pause / Menu",
+      "de": "Pause / Menü",
+      "it": "Pausa / Menu",
+      "es": "Pausa / Menú",
+      "ja": "ポーズ／メニュー",
+      "zh-TW": "暫停／選單",
+      "ko": "일시 정지 / 메뉴",
+      "ru": "Пауза / Меню"
+    },
+    "View / Select": {
+      "fr": "Vue / Sélection",
+      "de": "Ansicht / Auswahl",
+      "it": "Vista / Seleziona",
+      "es": "Vista / Selección",
+      "ja": "表示／選択",
+      "zh-TW": "檢視／選擇",
+      "ko": "보기 / 선택",
+      "ru": "Обзор / Выбор"
+    },
+    "Grab / Select (Mouse)": {
+      "fr": "Saisir / Choisir (souris)",
+      "de": "Greifen / Wählen (Maus)",
+      "it": "Afferra / Scegli (mouse)",
+      "es": "Agarrar / Elegir (ratón)",
+      "ja": "つかむ／決定（マウス）",
+      "zh-TW": "抓取／選擇（滑鼠）",
+      "ko": "잡기 / 선택 (마우스)",
+      "ru": "Схватить / Выбрать (мышь)"
+    },
+    "Cancel (Mouse)": {
+      "fr": "Annuler (souris)",
+      "de": "Abbrechen (Maus)",
+      "it": "Annulla (mouse)",
+      "es": "Cancelar (ratón)",
+      "ja": "キャンセル（マウス）",
+      "zh-TW": "取消（滑鼠）",
+      "ko": "취소 (마우스)",
+      "ru": "Отмена (мышь)"
+    },
+    "Confirm (Alternate)": {
+      "fr": "Valider (secondaire)",
+      "de": "Bestätigen (alternativ)",
+      "it": "Conferma (alternativo)",
+      "es": "Confirmar (alternativo)",
+      "ja": "決定（予備）",
+      "zh-TW": "確認（替代按鍵）",
+      "ko": "확인 (보조 키)",
+      "ru": "Подтверждение (доп.)"
+    },
+    "Reset Keyboard & Mouse": {
+      "fr": "Réinitialiser clavier/souris",
+      "de": "Tastatur/Maus zurücksetzen",
+      "it": "Ripristina tastiera/mouse",
+      "es": "Restablecer teclado/ratón",
+      "ja": "キーボードとマウスを初期化",
+      "zh-TW": "重設鍵盤與滑鼠",
+      "ko": "키보드 및 마우스 초기화",
+      "ru": "Сбросить клавиатуру и мышь"
+    },
+    "Reset Controller Bindings": {
+      "fr": "Réinitialiser la manette",
+      "de": "Controller zurücksetzen",
+      "it": "Ripristina controller",
+      "es": "Restablecer mando",
+      "ja": "コントローラー割り当てを初期化",
+      "zh-TW": "重設控制器按鍵",
+      "ko": "컨트롤러 버튼 초기화",
+      "ru": "Сбросить кнопки геймпада"
+    },
+    "Swap Sticks": {
+      "fr": "Inverser les sticks",
+      "de": "Sticks tauschen",
+      "it": "Scambia stick",
+      "es": "Intercambiar sticks",
+      "ja": "左右スティックを入れ替える",
+      "zh-TW": "交換左右搖桿",
+      "ko": "스틱 바꾸기",
+      "ru": "Поменять стики местами"
+    },
+    "Default Controls": {
+      "fr": "Commandes par défaut",
+      "de": "Standardsteuerung",
+      "it": "Comandi predefiniti",
+      "es": "Controles por defecto",
+      "ja": "初期設定に戻す",
+      "zh-TW": "預設操作",
+      "ko": "기본 조작",
+      "ru": "По умолчанию"
+    },
+    "Discard": {
+      "fr": "Annuler",
+      "de": "Verwerfen",
+      "it": "Annulla",
+      "es": "Descartar",
+      "ja": "破棄",
+      "zh-TW": "放棄變更",
+      "ko": "변경 취소",
+      "ru": "Отменить"
+    },
+    "Button": {
+      "fr": "Bouton",
+      "de": "Taste",
+      "it": "Tasto",
+      "es": "Botón",
+      "ja": "ボタン",
+      "zh-TW": "按鈕",
+      "ko": "버튼",
+      "ru": "Button"
+    },
+    "Circle": {
+      "fr": "Cercle",
+      "de": "Kreis",
+      "it": "Cerchio",
+      "es": "Círculo",
+      "ja": "丸",
+      "zh-TW": "圓圈",
+      "ko": "동그라미",
+      "ru": "Circle"
+    },
+    "Cross": {
+      "fr": "Croix",
+      "de": "Kreuz",
+      "it": "Croce",
+      "es": "Cruz",
+      "ja": "バツ",
+      "zh-TW": "叉號",
+      "ko": "엑스",
+      "ru": "Cross"
+    },
+    "Triangle": {
+      "fr": "Triangle",
+      "de": "Dreieck",
+      "it": "Triangolo",
+      "es": "Triángulo",
+      "ja": "三角",
+      "zh-TW": "三角形",
+      "ko": "세모",
+      "ru": "Triangle"
+    },
+    "Square": {
+      "fr": "Carré",
+      "de": "Quadrat",
+      "it": "Quadrato",
+      "es": "Cuadrado",
+      "ja": "四角",
+      "zh-TW": "正方形",
+      "ko": "네모",
+      "ru": "Square"
+    },
+    "Menu": {
+      "fr": "Menu",
+      "de": "Menü",
+      "it": "Menu",
+      "es": "Menú",
+      "ja": "メニュー",
+      "zh-TW": "選單",
+      "ko": "메뉴",
+      "ru": "Menu"
+    },
+    "View": {
+      "fr": "Vue",
+      "de": "Ansicht",
+      "it": "Vista",
+      "es": "Vista",
+      "ja": "ビュー",
+      "zh-TW": "檢視",
+      "ko": "보기",
+      "ru": "View"
+    },
+    "Options": {
+      "fr": "Options",
+      "de": "Optionen",
+      "it": "Opzioni",
+      "es": "Opciones",
+      "ja": "オプション",
+      "zh-TW": "選項",
+      "ko": "옵션",
+      "ru": "Options"
+    },
+    "Create": {
+      "fr": "Créer",
+      "de": "Erstellen",
+      "it": "Crea",
+      "es": "Crear",
+      "ja": "クリエイト",
+      "zh-TW": "建立",
+      "ko": "만들기",
+      "ru": "Create"
+    },
+    "D-pad Left": {
+      "fr": "Croix gauche",
+      "de": "Steuerkreuz links",
+      "it": "Croce sinistra",
+      "es": "Cruceta izquierda",
+      "ja": "方向ボタン左",
+      "zh-TW": "方向鍵左",
+      "ko": "방향 패드 왼쪽",
+      "ru": "D-pad Left"
+    },
+    "D-pad Up": {
+      "fr": "Croix haut",
+      "de": "Steuerkreuz oben",
+      "it": "Croce su",
+      "es": "Cruceta arriba",
+      "ja": "方向ボタン上",
+      "zh-TW": "方向鍵上",
+      "ko": "방향 패드 위",
+      "ru": "D-pad Up"
+    },
+    "D-pad Right": {
+      "fr": "Croix droite",
+      "de": "Steuerkreuz rechts",
+      "it": "Croce destra",
+      "es": "Cruceta derecha",
+      "ja": "方向ボタン右",
+      "zh-TW": "方向鍵右",
+      "ko": "방향 패드 오른쪽",
+      "ru": "D-pad Right"
+    },
+    "D-pad Down": {
+      "fr": "Croix bas",
+      "de": "Steuerkreuz unten",
+      "it": "Croce giù",
+      "es": "Cruceta abajo",
+      "ja": "方向ボタン下",
+      "zh-TW": "方向鍵下",
+      "ko": "방향 패드 아래",
+      "ru": "D-pad Down"
+    },
+    "Left Mouse": {
+      "fr": "Clic gauche",
+      "de": "Linke Maustaste",
+      "it": "Mouse sinistro",
+      "es": "Botón izq. ratón",
+      "ja": "マウス左ボタン",
+      "zh-TW": "滑鼠左鍵",
+      "ko": "마우스 왼쪽 버튼",
+      "ru": "Left Mouse"
+    },
+    "Right Mouse": {
+      "fr": "Clic droit",
+      "de": "Rechte Maustaste",
+      "it": "Mouse destro",
+      "es": "Botón der. ratón",
+      "ja": "マウス右ボタン",
+      "zh-TW": "滑鼠右鍵",
+      "ko": "마우스 오른쪽 버튼",
+      "ru": "Right Mouse"
+    },
+    "Middle Mouse": {
+      "fr": "Clic central",
+      "de": "Mittlere Maustaste",
+      "it": "Mouse centrale",
+      "es": "Botón central ratón",
+      "ja": "マウス中央ボタン",
+      "zh-TW": "滑鼠中鍵",
+      "ko": "마우스 가운데 버튼",
+      "ru": "Middle Mouse"
+    },
+    "Backspace": {
+      "fr": "Retour arrière",
+      "de": "Rücktaste",
+      "it": "Backspace",
+      "es": "Retroceso",
+      "ja": "バックスペース",
+      "zh-TW": "Backspace",
+      "ko": "Backspace",
+      "ru": "Backspace"
+    },
+    "Enter": {
+      "fr": "Entrée",
+      "de": "Eingabe",
+      "it": "Invio",
+      "es": "Intro",
+      "ja": "エンター",
+      "zh-TW": "Enter",
+      "ko": "Enter",
+      "ru": "Enter"
+    },
+    "Space": {
+      "fr": "Espace",
+      "de": "Leertaste",
+      "it": "Spazio",
+      "es": "Espacio",
+      "ja": "スペース",
+      "zh-TW": "空白鍵",
+      "ko": "스페이스",
+      "ru": "Space"
+    },
+    "Page Up": {
+      "fr": "Page préc.",
+      "de": "Bild auf",
+      "it": "Pagina su",
+      "es": "Re Pág",
+      "ja": "ページアップ",
+      "zh-TW": "Page Up",
+      "ko": "Page Up",
+      "ru": "Page Up"
+    },
+    "Page Down": {
+      "fr": "Page suiv.",
+      "de": "Bild ab",
+      "it": "Pagina giù",
+      "es": "Av Pág",
+      "ja": "ページダウン",
+      "zh-TW": "Page Down",
+      "ko": "Page Down",
+      "ru": "Page Down"
+    },
+    "End": {
+      "fr": "Fin",
+      "de": "Ende",
+      "it": "Fine",
+      "es": "Fin",
+      "ja": "エンド",
+      "zh-TW": "End",
+      "ko": "End",
+      "ru": "End"
+    },
+    "Home": {
+      "fr": "Début",
+      "de": "Pos1",
+      "it": "Inizio",
+      "es": "Inicio",
+      "ja": "ホーム",
+      "zh-TW": "Home",
+      "ko": "Home",
+      "ru": "Home"
+    },
+    "Left Arrow": {
+      "fr": "Flèche gauche",
+      "de": "Pfeil links",
+      "it": "Freccia sinistra",
+      "es": "Flecha izquierda",
+      "ja": "左矢印",
+      "zh-TW": "向左鍵",
+      "ko": "왼쪽 화살표",
+      "ru": "Left Arrow"
+    },
+    "Up Arrow": {
+      "fr": "Flèche haut",
+      "de": "Pfeil oben",
+      "it": "Freccia su",
+      "es": "Flecha arriba",
+      "ja": "上矢印",
+      "zh-TW": "向上鍵",
+      "ko": "위쪽 화살표",
+      "ru": "Up Arrow"
+    },
+    "Right Arrow": {
+      "fr": "Flèche droite",
+      "de": "Pfeil rechts",
+      "it": "Freccia destra",
+      "es": "Flecha derecha",
+      "ja": "右矢印",
+      "zh-TW": "向右鍵",
+      "ko": "오른쪽 화살표",
+      "ru": "Right Arrow"
+    },
+    "Down Arrow": {
+      "fr": "Flèche bas",
+      "de": "Pfeil unten",
+      "it": "Freccia giù",
+      "es": "Flecha abajo",
+      "ja": "下矢印",
+      "zh-TW": "向下鍵",
+      "ko": "아래쪽 화살표",
+      "ru": "Down Arrow"
+    },
+    "Insert": {
+      "fr": "Insertion",
+      "de": "Einfügen",
+      "it": "Inserisci",
+      "es": "Insertar",
+      "ja": "インサート",
+      "zh-TW": "Insert",
+      "ko": "Insert",
+      "ru": "Insert"
+    },
+    "Delete": {
+      "fr": "Supprimer",
+      "de": "Entfernen",
+      "it": "Cancella",
+      "es": "Suprimir",
+      "ja": "デリート",
+      "zh-TW": "Delete",
+      "ko": "Delete",
+      "ru": "Delete"
+    },
+    "Wheel Up": {
+      "fr": "Molette haut",
+      "de": "Mausrad hoch",
+      "it": "Rotella su",
+      "es": "Rueda arriba",
+      "ja": "ホイール上",
+      "zh-TW": "滾輪向上",
+      "ko": "휠 위로",
+      "ru": "Wheel Up"
+    },
+    "Wheel Down": {
+      "fr": "Molette bas",
+      "de": "Mausrad runter",
+      "it": "Rotella giù",
+      "es": "Rueda abajo",
+      "ja": "ホイール下",
+      "zh-TW": "滾輪向下",
+      "ko": "휠 아래로",
+      "ru": "Wheel Down"
+    },
+    "Key": {
+      "fr": "Touche",
+      "de": "Taste",
+      "it": "Tasto",
+      "es": "Tecla",
+      "ja": "キー",
+      "zh-TW": "按鍵",
+      "ko": "키",
+      "ru": "Key"
+    },
+    "Could not save PC settings. Please try again.": {
+      "fr": "Échec de la sauvegarde. Réessayez.",
+      "de": "PC-Einstellungen nicht gespeichert. Erneut versuchen.",
+      "it": "Salvataggio impostazioni non riuscito. Riprova.",
+      "es": "No se han guardado los ajustes. Inténtalo de nuevo.",
+      "ja": "PC設定を保存できませんでした。もう一度お試しください。",
+      "zh-TW": "無法儲存電腦設定，請再試一次。",
+      "ko": "PC 설정을 저장하지 못했습니다. 다시 시도해 주세요.",
+      "ru": "Не удалось сохранить настройки. Повторите попытку."
+    },
+    "Could not reset all controls. Please try again.": {
+      "fr": "Échec de la réinitialisation. Réessayez.",
+      "de": "Steuerung nicht zurückgesetzt. Erneut versuchen.",
+      "it": "Ripristino comandi non riuscito. Riprova.",
+      "es": "No se han restablecido los controles. Reinténtalo.",
+      "ja": "操作設定を初期化できませんでした。もう一度お試しください。",
+      "zh-TW": "無法重設所有操作，請再試一次。",
+      "ko": "모든 조작을 초기화하지 못했습니다. 다시 시도해 주세요.",
+      "ru": "Не удалось сбросить управление. Повторите попытку."
+    },
+    "Could not save bindings. Please try again.": {
+      "fr": "Échec de sauvegarde des touches. Réessayez.",
+      "de": "Tastenbelegung nicht gespeichert. Erneut versuchen.",
+      "it": "Salvataggio comandi non riuscito. Riprova.",
+      "es": "No se han guardado los controles. Reinténtalo.",
+      "ja": "キー割り当てを保存できませんでした。もう一度お試しください。",
+      "zh-TW": "無法儲存按鍵設定，請再試一次。",
+      "ko": "버튼 설정을 저장하지 못했습니다. 다시 시도해 주세요.",
+      "ru": "Не удалось сохранить кнопки. Повторите попытку."
+    },
+    "Display changes reverted. Other changes are still unsaved.": {
+      "fr": "Affichage rétabli. Autres changements non sauvegardés.",
+      "de": "Anzeige zurückgesetzt. Andere Änderungen ungespeichert.",
+      "it": "Schermo ripristinato. Altre modifiche non salvate.",
+      "es": "Pantalla restaurada. Otros cambios sin guardar.",
+      "ja": "画面設定を元に戻しました。他の変更はまだ保存されていません。",
+      "zh-TW": "顯示設定已還原，其他變更尚未儲存。",
+      "ko": "화면 설정을 되돌렸습니다. 다른 변경 사항은 저장되지 않았습니다.",
+      "ru": "Параметры экрана восстановлены. Остальное не сохранено."
+    },
+    "These display settings could not be applied.": {
+      "fr": "Impossible d'appliquer ces paramètres d'affichage.",
+      "de": "Diese Anzeigeeinstellungen konnten nicht angewendet werden.",
+      "it": "Impossibile applicare queste impostazioni schermo.",
+      "es": "No se han podido aplicar estos ajustes de pantalla.",
+      "ja": "画面設定を適用できませんでした。",
+      "zh-TW": "無法套用這些顯示設定。",
+      "ko": "이 화면 설정을 적용하지 못했습니다.",
+      "ru": "Не удалось применить параметры экрана."
+    },
+    "This display setting could not be applied.": {
+      "fr": "Impossible d'appliquer ce paramètre d'affichage.",
+      "de": "Diese Anzeigeeinstellung konnte nicht angewendet werden.",
+      "it": "Impossibile applicare questa impostazione schermo.",
+      "es": "No se ha podido aplicar este ajuste de pantalla.",
+      "ja": "この画面設定を適用できませんでした。",
+      "zh-TW": "無法套用此顯示設定。",
+      "ko": "이 화면 설정을 적용하지 못했습니다.",
+      "ru": "Не удалось применить параметр экрана."
+    },
+    "Applying display changes...": {
+      "fr": "Application des paramètres d'affichage...",
+      "de": "Anzeigeänderungen werden angewendet...",
+      "it": "Applicazione impostazioni schermo...",
+      "es": "Aplicando cambios de pantalla...",
+      "ja": "画面設定を適用しています…",
+      "zh-TW": "正在套用顯示變更……",
+      "ko": "화면 변경 사항 적용 중...",
+      "ru": "Применение параметров экрана..."
+    },
+    "Could not keep the display settings. Other changes are still unsaved.": {
+      "fr": "Affichage non conservé. Autres changements non sauvegardés.",
+      "de": "Anzeige nicht beibehalten. Andere Änderungen ungespeichert.",
+      "it": "Schermo non confermato. Altre modifiche non salvate.",
+      "es": "Pantalla no confirmada. Otros cambios sin guardar.",
+      "ja": "画面設定を保存できませんでした。他の変更はまだ保存されていません。",
+      "zh-TW": "無法保留顯示設定，其他變更尚未儲存。",
+      "ko": "화면 설정을 유지하지 못했습니다. 다른 변경 사항은 저장되지 않았습니다.",
+      "ru": "Параметры экрана не сохранены. Остальное тоже не сохранено."
+    },
+    "Could not change this binding.": {
+      "fr": "Impossible de modifier cette touche.",
+      "de": "Diese Belegung konnte nicht geändert werden.",
+      "it": "Impossibile modificare questo comando.",
+      "es": "No se ha podido cambiar este control.",
+      "ja": "このキー割り当てを変更できませんでした。",
+      "zh-TW": "無法變更此按鍵設定。",
+      "ko": "이 버튼 설정을 변경하지 못했습니다.",
+      "ru": "Не удалось изменить кнопку."
+    },
+    "Could not save display settings.": {
+      "fr": "Impossible de sauvegarder l'affichage.",
+      "de": "Anzeigeeinstellungen nicht gespeichert.",
+      "it": "Impossibile salvare le impostazioni schermo.",
+      "es": "No se han guardado los ajustes de pantalla.",
+      "ja": "画面設定を保存できませんでした。",
+      "zh-TW": "無法儲存顯示設定。",
+      "ko": "화면 설정을 저장하지 못했습니다.",
+      "ru": "Не удалось сохранить параметры экрана."
+    },
+    "Release the controller buttons, then press a new button.": {
+      "fr": "Relâchez les boutons, puis appuyez sur un nouveau bouton.",
+      "de": "Controllertasten loslassen, dann eine neue Taste drücken.",
+      "it": "Rilascia i tasti del controller, poi premi un nuovo tasto.",
+      "es": "Suelta los botones del mando y pulsa uno nuevo.",
+      "ja": "全てのボタンを離してから、割り当てるボタンを押してください。",
+      "zh-TW": "請放開控制器按鈕，再按下新的按鈕。",
+      "ko": "컨트롤러 버튼에서 손을 뗀 후 새 버튼을 눌러 주세요.",
+      "ru": "Отпустите кнопки геймпада, затем нажмите новую кнопку."
+    },
+    "Release the keys, then press a key or mouse button.": {
+      "fr": "Relâchez les touches, puis appuyez sur une touche ou un clic.",
+      "de": "Tasten loslassen, dann eine Taste oder Maustaste drücken.",
+      "it": "Rilascia i tasti, poi premi un tasto o pulsante del mouse.",
+      "es": "Suelta las teclas y pulsa una tecla o botón del ratón.",
+      "ja": "全てのキーを離してから、割り当てるキーかマウスボタンを押してください。",
+      "zh-TW": "請放開按鍵，再按下鍵盤或滑鼠按鈕。",
+      "ko": "키에서 손을 뗀 후 키 또는 마우스 버튼을 눌러 주세요.",
+      "ru": "Отпустите клавиши, затем нажмите клавишу или кнопку мыши."
+    },
+    "Movement keys are reserved. Select to choose a layout.": {
+      "fr": "Touches de déplacement réservées. Validez pour choisir.",
+      "de": "Bewegungstasten reserviert. Zum Ändern bestätigen.",
+      "it": "Tasti movimento riservati. Conferma per scegliere.",
+      "es": "Teclas de movimiento reservadas. Confirma para elegir.",
+      "ja": "移動キーは固定です。決定すると配列を選べます。",
+      "zh-TW": "移動按鍵已保留，按確認選擇配置。",
+      "ko": "이동 키는 별도로 설정합니다. 확인을 눌러 배치를 선택하세요.",
+      "ru": "Клавиши движения заняты. Выберите схему управления."
+    },
+    "Select: edit. Confirm: save controls. Back: discard.": {
+      "fr": "Sélection : modifier. Valider : sauver. Retour : annuler.",
+      "de": "Auswahl: ändern. Bestätigen: speichern. Zurück: verwerfen.",
+      "it": "Scegli: modifica. Conferma: salva. Indietro: annulla.",
+      "es": "Elegir: editar. Confirmar: guardar. Atrás: descartar.",
+      "ja": "選択：変更　決定：操作設定を保存　戻る：変更を破棄",
+      "zh-TW": "選擇：編輯。確認：儲存操作。返回：放棄變更。",
+      "ko": "선택: 편집. 확인: 조작 저장. 뒤로: 변경 취소.",
+      "ru": "Выбор: изменить. Подтвердить: сохранить. Назад: отменить."
+    },
+    "Confirm to configure this player's controls.": {
+      "fr": "Validez pour configurer les commandes de ce joueur.",
+      "de": "Bestätigen, um die Steuerung dieses Spielers einzustellen.",
+      "it": "Conferma per configurare i comandi di questo giocatore.",
+      "es": "Confirma para configurar los controles de este jugador.",
+      "ja": "決定すると、このプレイヤーの操作設定を変更できます。",
+      "zh-TW": "按確認設定這位玩家的操作。",
+      "ko": "확인을 눌러 이 플레이어의 조작을 설정하세요.",
+      "ru": "Подтвердите, чтобы настроить управление игрока."
+    },
+    "Select this player's input device.": {
+      "fr": "Choisissez le périphérique de ce joueur.",
+      "de": "Eingabegerät für diesen Spieler wählen.",
+      "it": "Scegli il dispositivo di questo giocatore.",
+      "es": "Elige el dispositivo de entrada de este jugador.",
+      "ja": "このプレイヤーの入力機器を選びます。",
+      "zh-TW": "選擇這位玩家的輸入裝置。",
+      "ko": "이 플레이어의 입력 장치를 선택하세요.",
+      "ru": "Выберите устройство управления игрока."
+    },
+    "Gamepad icons only. Auto follows the active controller.": {
+      "fr": "Icônes de manette. Auto suit la manette active.",
+      "de": "Nur Controllersymbole. Auto folgt dem aktiven Controller.",
+      "it": "Solo icone controller. Auto segue il controller attivo.",
+      "es": "Solo iconos del mando. Auto sigue al mando activo.",
+      "ja": "ボタン表示のみ変更します。「自動」は使用中のコントローラーに合わせます。",
+      "zh-TW": "僅影響控制器圖示，自動會配合使用中的控制器。",
+      "ko": "컨트롤러 아이콘만 바꿉니다. 자동은 사용 중인 컨트롤러를 따릅니다.",
+      "ru": "Значки геймпада. Auto выбирает активный геймпад."
+    },
+    "Toggle the display of subtitles.": {
+      "fr": "Afficher ou masquer les sous-titres.",
+      "de": "Untertitel ein- oder ausschalten.",
+      "it": "Mostra o nascondi i sottotitoli.",
+      "es": "Mostrar u ocultar subtítulos.",
+      "ja": "字幕の表示を切り替えます。",
+      "zh-TW": "切換是否顯示字幕。",
+      "ko": "자막 표시 여부를 전환합니다.",
+      "ru": "Включить или отключить субтитры."
+    },
+    "Frame-rate Limit: Sets the maximum gameplay frame rate.": {
+      "fr": "Limite d'images/s : règle la cadence maximale du jeu.",
+      "de": "Bildratenlimit: Legt die maximale Bildrate im Spiel fest.",
+      "it": "Limite fotogrammi: imposta la frequenza massima di gioco.",
+      "es": "Límite de FPS: fija la frecuencia máxima del juego.",
+      "ja": "フレームレート上限：ゲーム中の最大フレームレートを設定します。",
+      "zh-TW": "影格率上限：設定遊戲的最高影格率。",
+      "ko": "프레임 속도 제한: 게임의 최대 프레임 속도를 설정합니다.",
+      "ru": "Ограничение максимальной частоты кадров в игре."
+    },
+    "Higher limits look smoother but use more processing power.": {
+      "fr": "Plus fluide, mais demande plus de puissance de calcul.",
+      "de": "Höhere Werte sind flüssiger, brauchen aber mehr Leistung.",
+      "it": "Valori alti sono più fluidi, ma richiedono più potenza.",
+      "es": "Un valor alto da más fluidez, pero requiere más potencia.",
+      "ja": "上限を上げると滑らかになりますが、処理負荷も高くなります。",
+      "zh-TW": "上限越高越流暢，但需要更多處理效能。",
+      "ko": "상한이 높을수록 부드럽지만 더 많은 처리 성능이 필요합니다.",
+      "ru": "Больше кадров: плавнее движение, выше нагрузка."
+    },
+    "Display Mode: Choose a window or fill the whole screen.": {
+      "fr": "Mode d'affichage : choisissez fenêtre ou plein écran.",
+      "de": "Anzeigemodus: Fenster oder Vollbild wählen.",
+      "it": "Modalità schermo: scegli finestra o schermo intero.",
+      "es": "Modo de pantalla: elige ventana o pantalla completa.",
+      "ja": "画面モード：ウィンドウ表示かフルスクリーン表示を選びます。",
+      "zh-TW": "顯示模式：選擇視窗或填滿整個螢幕。",
+      "ko": "화면 모드: 창 또는 전체 화면을 선택합니다.",
+      "ru": "Выберите оконный или полноэкранный режим."
+    },
+    "Windowed keeps the desktop visible; Fullscreen fills it.": {
+      "fr": "Fenêtré garde le bureau visible. Plein écran le remplit.",
+      "de": "Im Fenster bleibt der Desktop sichtbar. Vollbild füllt ihn.",
+      "it": "In finestra il desktop è visibile; schermo intero lo copre.",
+      "es": "La ventana deja ver el escritorio; pantalla completa, no.",
+      "ja": "ウィンドウはデスクトップ上に表示し、フルスクリーンは画面全体に表示します。",
+      "zh-TW": "視窗模式保留桌面，全螢幕模式填滿畫面。",
+      "ko": "창 모드는 바탕 화면을 유지하고 전체 화면은 화면을 채웁니다.",
+      "ru": "Окно оставляет рабочий стол видимым."
+    },
+    "Resolution: Sets how many pixels the game renders.": {
+      "fr": "Résolution : définit le nombre de pixels affichés.",
+      "de": "Auflösung: Legt die Anzahl gerenderter Pixel fest.",
+      "it": "Risoluzione: imposta il numero di pixel renderizzati.",
+      "es": "Resolución: fija cuántos píxeles genera el juego.",
+      "ja": "解像度：ゲームを描画する画素数を設定します。",
+      "zh-TW": "解析度：設定遊戲繪製的像素數量。",
+      "ko": "해상도: 게임이 그리는 픽셀 수를 설정합니다.",
+      "ru": "Выбор разрешения изображения игры."
+    },
+    "Higher values look sharper but require more GPU power.": {
+      "fr": "Plus net, mais sollicite davantage la carte graphique.",
+      "de": "Höhere Werte sind schärfer, brauchen aber mehr GPU-Leistung.",
+      "it": "Valori alti sono più nitidi, ma richiedono più potenza GPU.",
+      "es": "Un valor alto es más nítido, pero exige más a la GPU.",
+      "ja": "高くすると鮮明になりますが、GPUへの負荷も高くなります。",
+      "zh-TW": "數值越高越清晰，但需要更高的顯示卡效能。",
+      "ko": "값이 높을수록 선명하지만 더 높은 GPU 성능이 필요합니다.",
+      "ru": "Выше разрешение: чётче изображение, выше нагрузка."
+    },
+    "Anti-Aliasing: Smooths jagged edges on objects.": {
+      "fr": "Anticrénelage : lisse les contours des objets.",
+      "de": "Kantenglättung: Glättet gezackte Objektkanten.",
+      "it": "Antialiasing: smussa i bordi degli oggetti.",
+      "es": "Suavizado: alisa los bordes dentados de los objetos.",
+      "ja": "アンチエイリアス：物体の輪郭のギザギザを滑らかにします。",
+      "zh-TW": "反鋸齒：平滑物件邊緣的鋸齒。",
+      "ko": "안티앨리어싱: 물체의 계단 모양 테두리를 부드럽게 합니다.",
+      "ru": "Сглаживание неровных краёв объектов."
+    },
+    "FMV Interpolation: Adds frames between cutscene video frames.": {
+      "fr": "Interpolation vidéo : ajoute des images aux cinématiques.",
+      "de": "Videointerpolation: Fügt Videosequenzen Zwischenbilder hinzu.",
+      "it": "Interpolazione video: aggiunge fotogrammi ai filmati.",
+      "es": "Interpolación de vídeo: añade fotogramas a las escenas.",
+      "ja": "ムービー補間：ムービーのコマの間に新しいコマを追加します。",
+      "zh-TW": "影片補幀：在過場影片的影格之間加入新影格。",
+      "ko": "동영상 프레임 보간: 영상 프레임 사이에 새 프레임을 추가합니다.",
+      "ru": "Добавление промежуточных кадров в видеоролики."
+    },
+    "Smooths video motion, but can cause blur or visual artifacts.": {
+      "fr": "Fluidifie les vidéos, mais peut créer du flou ou des défauts.",
+      "de": "Flüssigere Videos, aber Unschärfe oder Bildfehler möglich.",
+      "it": "Rende i video fluidi, ma può creare sfocature o artefatti.",
+      "es": "Da fluidez al vídeo, pero puede causar borrosidad o fallos.",
+      "ja": "動きが滑らかになりますが、ぼやけや映像の乱れが生じる場合があります。",
+      "zh-TW": "讓影片動作更流暢，但可能產生模糊或影像瑕疵。",
+      "ko": "영상 움직임을 부드럽게 하지만 흐림이나 영상 오류가 생길 수 있습니다.",
+      "ru": "Сглаживает движение, но возможны размытие и артефакты."
+    },
+    "Use A, D or Left Click to change setting.": {
+      "fr": "Modifiez avec A, D ou le clic gauche.",
+      "de": "Mit A, D oder Linksklick ändern.",
+      "it": "Usa A, D o il clic sinistro per modificare.",
+      "es": "Usa A, D o el clic izquierdo para cambiar el ajuste.",
+      "ja": "A・Dキー、または左クリックで設定を変更します。",
+      "zh-TW": "使用 A、D 或滑鼠左鍵變更設定。",
+      "ko": "A, D 또는 마우스 왼쪽 버튼으로 설정을 바꾸세요.",
+      "ru": "Для изменения используйте A, D или левую кнопку мыши."
+    },
+    "Use Left or Right to change setting.": {
+      "fr": "Modifiez avec gauche ou droite.",
+      "de": "Mit Links oder Rechts ändern.",
+      "it": "Usa sinistra o destra per modificare.",
+      "es": "Usa izquierda o derecha para cambiar el ajuste.",
+      "ja": "左右で設定を変更します。",
+      "zh-TW": "使用左右方向鍵變更設定。",
+      "ko": "왼쪽 또는 오른쪽으로 설정을 바꾸세요.",
+      "ru": "Для изменения используйте Left или Right."
+    },
+    "Confirm to configure keyboard, mouse and controller bindings.": {
+      "fr": "Validez pour configurer clavier, souris et manette.",
+      "de": "Bestätigen, um Tastatur, Maus und Controller einzustellen.",
+      "it": "Conferma per configurare tastiera, mouse e controller.",
+      "es": "Confirma para configurar teclado, ratón y mando.",
+      "ja": "決定すると、キーボード・マウス・コントローラーの割り当てを変更できます。",
+      "zh-TW": "按確認設定鍵盤、滑鼠及控制器按鍵。",
+      "ko": "확인을 눌러 키보드, 마우스 및 컨트롤러 버튼을 설정하세요.",
+      "ru": "Подтвердите настройку клавиатуры, мыши и геймпада."
+    },
+    "Leave the game.": {
+      "fr": "Quitter le jeu.",
+      "de": "Spiel beenden.",
+      "it": "Esci dal gioco.",
+      "es": "Salir del juego.",
+      "ja": "ゲームを終了します。",
+      "zh-TW": "結束遊戲。",
+      "ko": "게임을 종료합니다.",
+      "ru": "Выйти из игры."
+    },
+    "Keep these display settings?": {
+      "fr": "Conserver ces paramètres d'affichage ?",
+      "de": "Diese Anzeigeeinstellungen beibehalten?",
+      "it": "Mantenere queste impostazioni schermo?",
+      "es": "¿Conservar estos ajustes de pantalla?",
+      "ja": "この画面設定を維持しますか？",
+      "zh-TW": "要保留這些顯示設定嗎？",
+      "ko": "이 화면 설정을 유지하시겠습니까?",
+      "ru": "Сохранить эти параметры экрана?"
+    },
+    "Are you sure you want to leave the game?": {
+      "fr": "Voulez-vous vraiment quitter le jeu ?",
+      "de": "Möchtest du das Spiel wirklich beenden?",
+      "it": "Vuoi davvero uscire dal gioco?",
+      "es": "¿Seguro que quieres salir del juego?",
+      "ja": "ゲームを終了してもよろしいですか？",
+      "zh-TW": "確定要結束遊戲嗎？",
+      "ko": "정말 게임을 종료하시겠습니까?",
+      "ru": "Вы действительно хотите выйти из игры?"
+    },
+    "Discard these binding changes?": {
+      "fr": "Annuler les modifications des touches ?",
+      "de": "Diese Belegungsänderungen verwerfen?",
+      "it": "Annullare le modifiche ai comandi?",
+      "es": "¿Descartar los cambios de controles?",
+      "ja": "キー割り当ての変更を破棄しますか？",
+      "zh-TW": "要放棄這些按鍵變更嗎？",
+      "ko": "이 버튼 변경 사항을 취소하시겠습니까?",
+      "ru": "Отменить изменения кнопок?"
+    },
+    "Do you want to save these controls?": {
+      "fr": "Sauvegarder ces commandes ?",
+      "de": "Diese Steuerung speichern?",
+      "it": "Vuoi salvare questi comandi?",
+      "es": "¿Quieres guardar estos controles?",
+      "ja": "この操作設定を保存しますか？",
+      "zh-TW": "要儲存這些操作設定嗎？",
+      "ko": "이 조작 설정을 저장하시겠습니까?",
+      "ru": "Сохранить управление?"
+    },
+    "Save all settings?": {
+      "fr": "Sauvegarder tous les paramètres ?",
+      "de": "Alle Einstellungen speichern?",
+      "it": "Salvare tutte le impostazioni?",
+      "es": "¿Guardar todos los ajustes?",
+      "ja": "全ての設定を保存しますか？",
+      "zh-TW": "要儲存所有設定嗎？",
+      "ko": "모든 설정을 저장하시겠습니까?",
+      "ru": "Сохранить все настройки?"
+    },
+    "Save all settings and keep these display settings?": {
+      "fr": "Sauvegarder tous les paramètres et conserver l'affichage ?",
+      "de": "Alles speichern und diese Anzeigeeinstellungen behalten?",
+      "it": "Salvare tutto e mantenere queste impostazioni schermo?",
+      "es": "¿Guardar todo y conservar estos ajustes de pantalla?",
+      "ja": "全ての設定を保存し、この画面設定を維持しますか？",
+      "zh-TW": "要儲存所有設定並保留這些顯示設定嗎？",
+      "ko": "모든 설정을 저장하고 이 화면 설정을 유지하시겠습니까?",
+      "ru": "Сохранить настройки и параметры экрана?"
+    },
+    "Display settings revert in ": {
+      "fr": "Rétablissement de l'affichage dans ",
+      "de": "Anzeige wird zurückgesetzt in ",
+      "it": "Ripristino schermo tra ",
+      "es": "La pantalla se restaurará en ",
+      "ja": "画面設定を元に戻すまで：",
+      "zh-TW": "顯示設定將於 ",
+      "ko": "화면 설정 복원까지 ",
+      "ru": "Возврат параметров через "
+    },
+    " seconds.": {
+      "fr": " secondes.",
+      "de": " Sekunden.",
+      "it": " secondi.",
+      "es": " segundos.",
+      "ja": "秒",
+      "zh-TW": " 秒後還原。",
+      "ko": "초 남았습니다.",
+      "ru": " сек."
+    },
+    "Applies the text language when you save settings.": {
+      "fr": "Applique la langue du texte après confirmation des paramètres.",
+      "de": "Übernimmt die Textsprache nach dem Speichern der Einstellungen.",
+      "it": "Applica la lingua del testo dopo aver salvato le impostazioni.",
+      "es": "Aplica el idioma del texto al guardar los ajustes.",
+      "ja": "設定を保存すると、選んだ表示言語が適用されます。",
+      "zh-TW": "儲存設定後立即切換文字語言。",
+      "ko": "설정을 저장하면 텍스트 언어를 바로 적용합니다.",
+      "ru": "Язык текста применяется после сохранения настроек."
+    },
+    "Audio": {
+      "fr": "Audio",
+      "de": "Audio",
+      "it": "Audio",
+      "es": "Audio",
+      "ja": "音声",
+      "zh-TW": "音效",
+      "ko": "오디오",
+      "ru": "Audio"
+    },
+    "Voice Language": {
+      "fr": "Langue des voix",
+      "de": "Sprachausgabe",
+      "it": "Lingua delle voci",
+      "es": "Idioma de las voces",
+      "ja": "音声言語",
+      "zh-TW": "語音語言",
+      "ko": "음성 언어",
+      "ru": "Язык озвучки"
+    },
+    "Japanese": {
+      "fr": "Japonais",
+      "de": "Japanisch",
+      "it": "Giapponese",
+      "es": "Japonés",
+      "ja": "日本語",
+      "zh-TW": "日語",
+      "ko": "일본어",
+      "ru": "Japanese"
+    },
+    "Text and voices are Japanese in this version.": {
+      "fr": "Les textes et les voix sont en japonais dans cette version.",
+      "de": "Text und Stimmen sind in dieser Version auf Japanisch.",
+      "it": "Testi e voci sono in giapponese in questa versione.",
+      "es": "Los textos y las voces están en japonés en esta versión.",
+      "ja": "このバージョンの表示言語と音声は日本語です。",
+      "zh-TW": "此版本的文字及語音為日語。",
+      "ko": "이 버전의 텍스트와 음성은 일본어입니다.",
+      "ru": "В этой версии текст и озвучка на японском."
+    },
+    "Confirm": {
+      "fr": "Valider",
+      "de": "Bestätigen",
+      "it": "Conferma",
+      "es": "Confirmar",
+      "ja": "確定",
+      "zh-TW": "確認",
+      "ko": "확인",
+      "ru": "Подтвердить"
+    },
+    "Default Settings": {
+      "fr": "Paramètres par défaut",
+      "de": "Standardeinstellungen",
+      "it": "Impostazioni predefinite",
+      "es": "Ajustes predeterminados",
+      "ja": "初期設定に戻す",
+      "zh-TW": "預設設定",
+      "ko": "기본 설정",
+      "ru": "Настройки по умолчанию"
+    },
+    "Return": {
+      "fr": "Retour",
+      "de": "Zurück",
+      "it": "Indietro",
+      "es": "Volver",
+      "ja": "戻る",
+      "zh-TW": "返回",
+      "ko": "돌아가기",
+      "ru": "Назад"
+    },
+    "SMAA smooths final edges; combine it with MSAA 8x.": {
+      "fr": "SMAA lisse les contours finaux, seul ou avec MSAA 8x.",
+      "de": "SMAA glättet die fertigen Kanten, auch mit MSAA 8x.",
+      "it": "SMAA leviga i bordi finali, anche insieme a MSAA 8x.",
+      "es": "SMAA suaviza los bordes finales, también con MSAA 8x.",
+      "ja": "SMAAは最終画像の輪郭を滑らかにします。MSAA 8xと併用できます。",
+      "zh-TW": "SMAA 平滑最終邊緣，可搭配 MSAA 8x。",
+      "ko": "SMAA는 최종 테두리를 다듬습니다. MSAA 8x와 함께 사용하세요.",
+      "ru": "SMAA сглаживает края. Можно сочетать с MSAA 8x."
+    },
+    "Traditional Chinese": {
+      "fr": "Traditional Chinese",
+      "de": "Traditional Chinese",
+      "it": "Traditional Chinese",
+      "es": "Traditional Chinese",
+      "ja": "Traditional Chinese",
+      "zh-TW": "繁體中文",
+      "ko": "중국어(번체)",
+      "ru": "Traditional Chinese"
+    },
+    "Korean": {
+      "fr": "Korean",
+      "de": "Korean",
+      "it": "Korean",
+      "es": "Korean",
+      "ja": "Korean",
+      "zh-TW": "韓文",
+      "ko": "한국어",
+      "ru": "Korean"
+    },
+    "This version includes Japanese voices.": {
+      "fr": "This version includes Japanese voices.",
+      "de": "This version includes Japanese voices.",
+      "it": "This version includes Japanese voices.",
+      "es": "This version includes Japanese voices.",
+      "ja": "This version includes Japanese voices.",
+      "zh-TW": "此版本包含日語語音。",
+      "ko": "이 버전에는 일본어 음성이 포함되어 있습니다.",
+      "ru": "В этой версии есть японская озвучка."
+    },
+    "Borderless": {
+      "fr": "Sans bordure",
+      "de": "Randlos",
+      "it": "Senza bordi",
+      "es": "Sin bordes",
+      "ja": "ボーダーレス",
+      "zh-TW": "無邊框",
+      "ko": "테두리 없음",
+      "ru": "Без рамки"
+    },
+    "Exclusive Fullscreen": {
+      "fr": "Plein écran exclusif",
+      "de": "Exklusives Vollbild",
+      "it": "Schermo intero esclusivo",
+      "es": "Pantalla completa exclusiva",
+      "ja": "排他的フルスクリーン",
+      "zh-TW": "獨佔全螢幕",
+      "ko": "독점 전체 화면",
+      "ru": "Эксклюзивный полный экран"
+    },
+    "Display Mode: Windowed, borderless or exclusive fullscreen.": {
+      "fr": "Affichage : fenêtre, sans bordure ou plein écran exclusif.",
+      "de": "Anzeigemodus: Fenster, randlos oder exklusives Vollbild.",
+      "it": "Modalità: finestra, senza bordi o schermo intero esclusivo.",
+      "es": "Modo: ventana, sin bordes o pantalla completa exclusiva.",
+      "ja": "表示モード：ウィンドウ、ボーダーレス、排他的フルスクリーン。",
+      "zh-TW": "顯示模式：視窗、無邊框或獨佔全螢幕。",
+      "ko": "화면 모드: 창, 테두리 없음 또는 독점 전체 화면.",
+      "ru": "Окно, безрамочный или эксклюзивный полный экран."
+    },
+    "Exclusive takes over the display; Alt+Tab returns to desktop.": {
+      "fr": "Le mode exclusif contrôle l’écran. Alt+Tab affiche le bureau.",
+      "de": "Exklusiv nutzt den Bildschirm; Alt+Tab zeigt den Desktop.",
+      "it": "Esclusivo usa lo schermo; Alt+Tab torna al desktop.",
+      "es": "Exclusivo controla la pantalla; Alt+Tab vuelve al escritorio.",
+      "ja": "排他モードは画面を占有します。Alt+Tabでデスクトップに戻ります。",
+      "zh-TW": "獨佔模式會接管顯示器；Alt+Tab 返回桌面。",
+      "ko": "독점 모드는 화면을 점유합니다. Alt+Tab으로 바탕 화면으로 갑니다.",
+      "ru": "Exclusive занимает экран. Alt+Tab вернёт рабочий стол."
+    },
+    "VSync": {
+      "fr": "VSync",
+      "de": "VSync",
+      "it": "VSync",
+      "es": "VSync",
+      "ja": "VSync",
+      "zh-TW": "VSync",
+      "ko": "VSync",
+      "ru": "VSync"
+    },
+    "Internal Resolution": {
+      "fr": "Résolution interne",
+      "de": "Interne Auflösung",
+      "it": "Risoluzione interna",
+      "es": "Resolución interna",
+      "ja": "内部解像度",
+      "zh-TW": "內部解析度",
+      "ko": "내부 해상도",
+      "ru": "Внутреннее разрешение"
+    },
+    "Shadow Resolution": {
+      "fr": "Résolution des ombres",
+      "de": "Schattenauflösung",
+      "it": "Risoluzione ombre",
+      "es": "Resolución de sombras",
+      "ja": "影の解像度",
+      "zh-TW": "陰影解析度",
+      "ko": "그림자 해상도",
+      "ru": "Разрешение теней"
+    },
+    "Shadow Filtering": {
+      "fr": "Filtrage des ombres",
+      "de": "Schattenfilterung",
+      "it": "Filtro ombre",
+      "es": "Filtrado de sombras",
+      "ja": "影のフィルタリング",
+      "zh-TW": "陰影過濾",
+      "ko": "그림자 필터링",
+      "ru": "Фильтрация теней"
+    },
+    "Anisotropic Filtering": {
+      "fr": "Filtrage anisotrope",
+      "de": "Anisotrope Filterung",
+      "it": "Filtro anisotropico",
+      "es": "Filtrado anisotrópico",
+      "ja": "異方性フィルタリング",
+      "zh-TW": "非等向性過濾",
+      "ko": "이방성 필터링",
+      "ru": "Анизотропная фильтрация"
+    },
+    "Depth of Field Quality": {
+      "fr": "Qualité de profondeur de champ",
+      "de": "Tiefenschärfequalität",
+      "it": "Qualità profondità di campo",
+      "es": "Calidad de profundidad de campo",
+      "ja": "被写界深度の品質",
+      "zh-TW": "景深品質",
+      "ko": "피사계 심도 품질",
+      "ru": "Качество глубины резкости"
+    },
+    "Distortion Filter": {
+      "fr": "Filtre de distorsion",
+      "de": "Verzerrungsfilter",
+      "it": "Filtro distorsione",
+      "es": "Filtro de distorsión",
+      "ja": "歪みフィルター",
+      "zh-TW": "扭曲濾鏡",
+      "ko": "왜곡 필터",
+      "ru": "Искажение изображения"
+    },
+    "Supersampling": {
+      "fr": "Suréchantillonnage",
+      "de": "Supersampling",
+      "it": "Supersampling",
+      "es": "Supermuestreo",
+      "ja": "スーパーサンプリング",
+      "zh-TW": "超取樣",
+      "ko": "슈퍼샘플링",
+      "ru": "Суперсэмплинг"
+    },
+    "Original": {
+      "fr": "Original",
+      "de": "Original",
+      "it": "Originale",
+      "es": "Original",
+      "ja": "オリジナル",
+      "zh-TW": "原始",
+      "ko": "원본",
+      "ru": "Оригинал"
+    },
+    "Enhanced": {
+      "fr": "Amélioré",
+      "de": "Verbessert",
+      "it": "Migliorato",
+      "es": "Mejorado",
+      "ja": "強化",
+      "zh-TW": "強化",
+      "ko": "향상",
+      "ru": "Улучшенная"
+    },
+    "Quarter": {
+      "fr": "Quart",
+      "de": "Viertel",
+      "it": "Un quarto",
+      "es": "Cuarto",
+      "ja": "4分の1",
+      "zh-TW": "四分之一",
+      "ko": "4분의 1",
+      "ru": "Четверть"
+    },
+    "Half": {
+      "fr": "Moitié",
+      "de": "Halb",
+      "it": "Metà",
+      "es": "Mitad",
+      "ja": "半分",
+      "zh-TW": "一半",
+      "ko": "절반",
+      "ru": "Половина"
+    },
+    "Full": {
+      "fr": "Complète",
+      "de": "Voll",
+      "it": "Completa",
+      "es": "Completa",
+      "ja": "フル",
+      "zh-TW": "完整",
+      "ko": "전체",
+      "ru": "Полное"
+    },
+    "Confirm to apply changes, then choose whether to keep them.": {
+      "fr": "Confirmez pour appliquer, puis choisissez de conserver ou non.",
+      "de": "Bestätigen zum Anwenden, danach Behalten oder Verwerfen.",
+      "it": "Conferma per applicare, poi scegli se mantenere le modifiche.",
+      "es": "Confirma para aplicar y elige si conservar los cambios.",
+      "ja": "決定で変更を適用し、維持するか選択します。",
+      "zh-TW": "確認後套用變更，再選擇是否保留。",
+      "ko": "확인하여 적용한 뒤 변경 유지 여부를 선택합니다.",
+      "ru": "Примените изменения, затем подтвердите сохранение."
+    },
+    "Sets the maximum gameplay frame rate.": {
+      "fr": "Définit la fréquence maximale du jeu.",
+      "de": "Legt die maximale Bildrate im Spiel fest.",
+      "it": "Imposta il limite dei fotogrammi di gioco.",
+      "es": "Establece la tasa máxima de fotogramas.",
+      "ja": "ゲームの最大フレームレートを設定します。",
+      "zh-TW": "設定遊戲最高影格率。",
+      "ko": "게임의 최대 프레임률을 설정합니다.",
+      "ru": "Максимальная частота кадров в игре."
+    },
+    "Selects windowed, borderless or exclusive fullscreen.": {
+      "fr": "Choisit fenêtre, sans bordure ou plein écran exclusif.",
+      "de": "Wählt Fenster, randloses oder exklusives Vollbild.",
+      "it": "Sceglie finestra, senza bordi o schermo intero esclusivo.",
+      "es": "Elige ventana, sin bordes o pantalla completa exclusiva.",
+      "ja": "ウィンドウ、ボーダーレス、排他フルスクリーンを選択。",
+      "zh-TW": "選擇視窗、無邊框或獨佔全螢幕。",
+      "ko": "창, 테두리 없음, 독점 전체 화면을 선택합니다.",
+      "ru": "Выбор оконного или полноэкранного режима."
+    },
+    "Sets the window resolution.": {
+      "fr": "Définit la résolution de la fenêtre.",
+      "de": "Legt die Fensterauflösung fest.",
+      "it": "Imposta la risoluzione della finestra.",
+      "es": "Establece la resolución de la ventana.",
+      "ja": "ウィンドウの解像度を設定します。",
+      "zh-TW": "設定視窗解析度。",
+      "ko": "창 해상도를 설정합니다.",
+      "ru": "Разрешение окна игры."
+    },
+    "Smooths jagged edges on objects.": {
+      "fr": "Lisse les contours crénelés des objets.",
+      "de": "Glättet gezackte Objektkanten.",
+      "it": "Smussa i bordi seghettati degli oggetti.",
+      "es": "Suaviza los bordes dentados de los objetos.",
+      "ja": "オブジェクトの輪郭を滑らかにします。",
+      "zh-TW": "平滑物件邊緣的鋸齒。",
+      "ko": "물체의 거친 가장자리를 부드럽게 합니다.",
+      "ru": "Сглаживание неровных краёв объектов."
+    },
+    "Synchronizes presentation to reduce screen tearing.": {
+      "fr": "Synchronise les images pour réduire les déchirures.",
+      "de": "Synchronisiert die Anzeige, um Bildrisse zu verringern.",
+      "it": "Sincronizza le immagini per ridurre lo strappo dello schermo.",
+      "es": "Sincroniza las imágenes para reducir los cortes de pantalla.",
+      "ja": "画面の同期によりティアリングを抑えます。",
+      "zh-TW": "同步顯示以減少畫面撕裂。",
+      "ko": "화면을 동기화하여 화면 찢어짐을 줄입니다.",
+      "ru": "Синхронизация кадров для устранения разрывов."
+    },
+    "Adds frames to smooth cutscene videos; may cause artifacts.": {
+      "fr": "Fluidifie les vidéos, mais peut créer des défauts visuels.",
+      "de": "Glättet Videosequenzen; Bildfehler sind möglich.",
+      "it": "Rende i filmati più fluidi; può causare artefatti.",
+      "es": "Suaviza los vídeos; puede causar artefactos visuales.",
+      "ja": "動画を滑らかにしますが、映像が乱れる場合があります。",
+      "zh-TW": "補幀使影片更流暢，但可能出現影像瑕疵。",
+      "ko": "영상에 프레임을 추가합니다. 영상 왜곡이 생길 수 있습니다.",
+      "ru": "Сглаживание видеороликов. Возможны артефакты."
+    },
+    "Sets the resolution used to render the game.": {
+      "fr": "Définit la résolution de rendu du jeu.",
+      "de": "Legt die interne Renderauflösung fest.",
+      "it": "Imposta la risoluzione di rendering del gioco.",
+      "es": "Establece la resolución interna del juego.",
+      "ja": "ゲームの内部描画解像度を設定します。",
+      "zh-TW": "設定遊戲內部渲染解析度。",
+      "ko": "게임의 내부 렌더링 해상도를 설정합니다.",
+      "ru": "Разрешение рендеринга игры."
+    },
+    "Higher values make shadow edges more detailed.": {
+      "fr": "Les valeurs élevées rendent les ombres plus détaillées.",
+      "de": "Höhere Werte zeigen feinere Schattenkanten.",
+      "it": "Valori alti rendono i bordi delle ombre più dettagliati.",
+      "es": "Los valores altos muestran sombras más detalladas.",
+      "ja": "高い値ほど影の輪郭が精細になります。",
+      "zh-TW": "較高數值使陰影邊緣更細緻。",
+      "ko": "값이 높을수록 그림자 가장자리가 세밀해집니다.",
+      "ru": "Выше разрешение: чётче края теней."
+    },
+    "Enhanced filtering softens shadow edges.": {
+      "fr": "Le filtrage amélioré adoucit les bords des ombres.",
+      "de": "Verbesserte Filterung macht Schattenkanten weicher.",
+      "it": "Il filtro migliorato ammorbidisce i bordi delle ombre.",
+      "es": "El filtrado mejorado suaviza los bordes de las sombras.",
+      "ja": "強化フィルターで影の輪郭を柔らかくします。",
+      "zh-TW": "強化過濾使陰影邊緣更柔和。",
+      "ko": "향상된 필터링으로 그림자 가장자리를 부드럽게 합니다.",
+      "ru": "Улучшенная фильтрация смягчает края теней."
+    },
+    "Keeps textures clearer when viewed at an angle.": {
+      "fr": "Garde les textures nettes lorsqu’elles sont vues de biais.",
+      "de": "Hält Texturen aus schrägen Blickwinkeln schärfer.",
+      "it": "Mantiene nitide le texture viste in obliquo.",
+      "es": "Mantiene nítidas las texturas vistas en ángulo.",
+      "ja": "斜めから見たテクスチャを鮮明にします。",
+      "zh-TW": "讓斜角觀看的材質更清晰。",
+      "ko": "비스듬히 보이는 텍스처를 선명하게 유지합니다.",
+      "ru": "Повышает чёткость текстур под углом."
+    },
+    "Sets the resolution of the depth-of-field blur effect.": {
+      "fr": "Définit la résolution du flou de profondeur de champ.",
+      "de": "Legt die Auflösung der Tiefenunschärfe fest.",
+      "it": "Imposta la risoluzione della sfocatura di profondità.",
+      "es": "Establece la resolución del desenfoque de profundidad.",
+      "ja": "被写界深度のぼかし効果の解像度を設定します。",
+      "zh-TW": "設定景深模糊效果的解析度。",
+      "ko": "피사계 심도 흐림 효과의 해상도를 설정합니다.",
+      "ru": "Разрешение эффекта глубины резкости."
+    },
+    "Toggles the nightmare edge distortion effect.": {
+      "fr": "Active ou désactive la distorsion des bords en cauchemar.",
+      "de": "Schaltet die Randverzerrung im Albtraum um.",
+      "it": "Attiva o disattiva la distorsione ai bordi negli incubi.",
+      "es": "Activa o desactiva la distorsión de bordes en las pesadillas.",
+      "ja": "悪夢での画面端の歪み効果を切り替えます。",
+      "zh-TW": "切換惡夢場景的畫面邊緣扭曲效果。",
+      "ko": "악몽 화면 가장자리의 왜곡 효과를 켜거나 끕니다.",
+      "ru": "Искажение краёв изображения в кошмарах."
+    },
+    "Renders twice the width and height, then downsamples.": {
+      "fr": "Double largeur et hauteur, puis réduit l’image.",
+      "de": "Rendert doppelte Breite und Höhe und verkleinert das Bild.",
+      "it": "Raddoppia larghezza e altezza, poi riduce l’immagine.",
+      "es": "Renderiza al doble de ancho y alto y reduce la imagen.",
+      "ja": "縦横2倍で描画し、縮小して表示します。",
+      "zh-TW": "以兩倍寬高渲染後縮小顯示。",
+      "ko": "가로와 세로를 두 배로 렌더링한 뒤 축소합니다.",
+      "ru": "Двойное разрешение с последующим уменьшением."
+    },
+    "FPS Counter": {
+      "fr": "Compteur FPS",
+      "de": "FPS-Anzeige",
+      "it": "Contatore FPS",
+      "es": "Contador de FPS",
+      "ja": "FPSカウンター",
+      "zh-TW": "FPS 計數器",
+      "ko": "FPS 표시",
+      "ru": "Счётчик FPS"
+    },
+    "Top Left": {
+      "fr": "En haut à gauche",
+      "de": "Oben links",
+      "it": "In alto a sinistra",
+      "es": "Arriba a la izquierda",
+      "ja": "左上",
+      "zh-TW": "左上",
+      "ko": "왼쪽 위",
+      "ru": "Слева вверху"
+    },
+    "Top Right": {
+      "fr": "En haut à droite",
+      "de": "Oben rechts",
+      "it": "In alto a destra",
+      "es": "Arriba a la derecha",
+      "ja": "右上",
+      "zh-TW": "右上",
+      "ko": "오른쪽 위",
+      "ru": "Справа вверху"
+    },
+    "Bottom Left": {
+      "fr": "En bas à gauche",
+      "de": "Unten links",
+      "it": "In basso a sinistra",
+      "es": "Abajo a la izquierda",
+      "ja": "左下",
+      "zh-TW": "左下",
+      "ko": "왼쪽 아래",
+      "ru": "Слева внизу"
+    },
+    "Bottom Right": {
+      "fr": "En bas à droite",
+      "de": "Unten rechts",
+      "it": "In basso a destra",
+      "es": "Abajo a la derecha",
+      "ja": "右下",
+      "zh-TW": "右下",
+      "ko": "오른쪽 아래",
+      "ru": "Справа внизу"
+    },
+    "Shows the frame-rate counter in the selected screen corner.": {
+      "fr": "Affiche les FPS dans le coin choisi.",
+      "de": "Zeigt die FPS in der ausgewählten Bildschirmecke.",
+      "it": "Mostra gli FPS nell’angolo selezionato.",
+      "es": "Muestra los FPS en la esquina seleccionada.",
+      "ja": "選択した画面の隅にFPSを表示します。",
+      "zh-TW": "在選取的螢幕角落顯示 FPS。",
+      "ko": "선택한 화면 모서리에 FPS를 표시합니다.",
+      "ru": "Счётчик FPS в выбранном углу экрана."
+    },
+    "Camera": {
+      "fr": "Caméra",
+      "de": "Kamera",
+      "it": "Telecamera",
+      "es": "Cámara",
+      "ja": "カメラ",
+      "zh-TW": "鏡頭",
+      "ko": "카메라",
+      "ru": "Камера"
+    },
+    "Mouse": {
+      "fr": "Souris",
+      "de": "Maus",
+      "it": "Mouse",
+      "es": "Ratón",
+      "ja": "マウス",
+      "zh-TW": "滑鼠",
+      "ko": "마우스",
+      "ru": "Mouse"
+    },
+    "Numpad": {
+      "fr": "Pavé num.",
+      "de": "Ziffernblock",
+      "it": "Tast. num.",
+      "es": "Tecl. num.",
+      "ja": "テンキー",
+      "zh-TW": "數字鍵盤",
+      "ko": "숫자 키패드",
+      "ru": "Numpad"
+    },
+    "Mouse holds the camera. Keys use snap-back. Numpad: 4, 8, 6, 2.": {
+      "fr": "Souris : angle conservé. Touches : retour auto. Pavé : 4/8/6/2.",
+      "de": "Maus: kein Rückstellen. Tasten: Rückstellen. Num: 4/8/6/2.",
+      "it": "Mouse: mantiene la visuale. Tasti: ritorno auto. Num: 4/8/6/2.",
+      "es": "Ratón: mantiene la vista. Teclas: retorno auto. Num: 4/8/6/2.",
+      "ja": "マウスは視点を維持。キーは自動復帰。テンキー：4、8、6、2。",
+      "zh-TW": "滑鼠保持視角；按鍵放開後自動回正。數字鍵盤：4、8、6、2。",
+      "ko": "마우스는 시점 유지. 키는 자동 복귀. 숫자 키: 4, 8, 6, 2.",
+      "ru": "Мышь удерживает камеру. Клавиши возвращают её. Numpad: 4 8 6 2."
+    },
+    "Russian": {
+      "fr": "Russe",
+      "de": "Russisch",
+      "it": "Russo",
+      "es": "Ruso",
+      "ja": "Russian",
+      "zh-TW": "Russian",
+      "ko": "Russian",
+      "ru": "Русский"
+    },
+    "Classic Font": {
+      "fr": "Police Classic",
+      "de": "Classic-Schrift",
+      "it": "Carattere Classic",
+      "es": "Fuente Classic",
+      "ja": "クラシックフォント",
+      "zh-TW": "經典字型",
+      "ko": "클래식 글꼴",
+      "ru": "Классический шрифт"
+    },
+    "Uses the Classic font in supported languages when saved.": {
+      "fr": "Police Classic si compatible, après enregistrement.",
+      "de": "Classic-Schrift für unterstützte Sprachen nach dem Speichern.",
+      "it": "Font Classic nelle lingue supportate dopo il salvataggio.",
+      "es": "Fuente Classic en idiomas compatibles al guardar.",
+      "ja": "設定の保存後、対応言語でクラシックフォントを使用します。",
+      "zh-TW": "儲存設定後，支援的語言使用經典字型。",
+      "ko": "설정을 저장하면 지원 언어에 클래식 글꼴을 사용합니다.",
+      "ru": "Классический шрифт для совместимых языков после сохранения."
+    },
+    "Advanced": {
+      "fr": "Avancé",
+      "de": "Erweitert",
+      "it": "Avanzate",
+      "es": "Avanzado",
+      "ja": "Advanced",
+      "zh-TW": "Advanced",
+      "ko": "Advanced",
+      "ru": "Дополнительно"
+    },
+    "Disable Cutscene Watermark": {
+      "fr": "Masquer le logo des cinématiques",
+      "de": "Logo in Zwischensequenzen aus",
+      "it": "Nascondi logo nei filmati",
+      "es": "Ocultar logo en cinemáticas",
+      "ja": "ムービーのロゴを非表示",
+      "zh-TW": "隱藏過場浮水印",
+      "ko": "컷신 워터마크 숨기기",
+      "ru": "Скрыть логотип в сценах"
+    },
+    "Hides the Golden Playhouse logo during cutscenes.": {
+      "fr": "Masque le logo Golden Playhouse pendant les cinématiques.",
+      "de": "Blendet das Golden Playhouse-Logo in Zwischensequenzen aus.",
+      "it": "Nasconde il logo Golden Playhouse durante i filmati.",
+      "es": "Oculta el logo de Golden Playhouse en las cinemáticas.",
+      "ja": "イベント中のゴールデン遊戯劇場のロゴを非表示にします。",
+      "zh-TW": "隱藏過場中的 GOLDEN 遊戲劇場標誌。",
+      "ko": "컷신에서 골든 유희극장 로고를 숨깁니다.",
+      "ru": "Скрывает логотип «Золотой театр» во время сцен."
+    },
+    "Music Volume": {
+      "fr": "Volume de la musique",
+      "de": "Musiklautstärke",
+      "it": "Volume musica",
+      "es": "Volumen de música",
+      "ja": "BGM音量",
+      "zh-TW": "音樂音量",
+      "ko": "음악 음량",
+      "ru": "Громкость музыки"
+    },
+    "Voice & Effects": {
+      "fr": "Voix et effets",
+      "de": "Stimmen & Effekte",
+      "it": "Voci ed effetti",
+      "es": "Voces y efectos",
+      "ja": "ボイス・効果音",
+      "zh-TW": "語音與音效",
+      "ko": "음성 및 효과음",
+      "ru": "Речь и эффекты"
+    },
+    "Cutscene Subtitles": {
+      "fr": "Sous-titres des cinématiques",
+      "de": "Untertitel in Zwischensequenzen",
+      "it": "Sottotitoli delle scene",
+      "es": "Subtítulos de cinemáticas",
+      "ja": "イベントシーンの字幕",
+      "zh-TW": "過場動畫字幕",
+      "ko": "컷신 자막",
+      "ru": "Субтитры в сценах"
+    },
+    "FMV Subtitles": {
+      "fr": "Sous-titres des vidéos",
+      "de": "Untertitel in Videos",
+      "it": "Sottotitoli dei video",
+      "es": "Subtítulos de vídeos",
+      "ja": "ムービーの字幕",
+      "zh-TW": "預錄影片字幕",
+      "ko": "동영상 자막",
+      "ru": "Субтитры в видеороликах"
+    },
+    "Shows subtitles during real-time cutscenes.": {
+      "fr": "Affiche les sous-titres des scènes en temps réel.",
+      "de": "Zeigt Untertitel in Echtzeit-Zwischensequenzen an.",
+      "it": "Mostra i sottotitoli nelle scene in tempo reale.",
+      "es": "Muestra subtítulos en escenas en tiempo real.",
+      "ja": "リアルタイムのイベントシーンに字幕を表示します。",
+      "zh-TW": "在即時演算的過場動畫中顯示字幕。",
+      "ko": "실시간으로 렌더링되는 컷신에 자막을 표시합니다.",
+      "ru": "Показывает субтитры в сценах на движке игры."
+    },
+    "Shows subtitles in pre-rendered videos.": {
+      "fr": "Affiche les sous-titres des vidéos précalculées.",
+      "de": "Zeigt Untertitel in vorgerenderten Videos an.",
+      "it": "Mostra i sottotitoli nei video preregistrati.",
+      "es": "Muestra subtítulos en vídeos prerenderizados.",
+      "ja": "収録済みのムービーに字幕を表示します。",
+      "zh-TW": "在預錄影片中顯示字幕。",
+      "ko": "사전 제작된 동영상에 자막을 표시합니다.",
+      "ru": "Показывает субтитры в заранее записанных видеороликах."
+    },
+    "Skip Intro": {
+      "fr": "Passer l’intro",
+      "de": "Intro überspringen",
+      "it": "Salta introduzione",
+      "es": "Omitir introducción",
+      "ja": "イントロをスキップ",
+      "zh-TW": "略過開場",
+      "ko": "인트로 건너뛰기",
+      "ru": "Пропуск заставок"
+    },
+    "Skips startup logos and opening videos on the next launch.": {
+      "fr": "Ignore les logos et vidéos d’intro au prochain lancement.",
+      "de": "Überspringt Startlogos und Introvideos beim nächsten Start.",
+      "it": "Salta loghi e video introduttivi al prossimo avvio.",
+      "es": "Omite logos y vídeos iniciales en el próximo inicio.",
+      "ja": "次回起動時にロゴとオープニング映像をスキップします。",
+      "zh-TW": "下次啟動時略過標誌及開場影片。",
+      "ko": "다음 실행 시 로고와 오프닝 영상을 건너뜁니다.",
+      "ru": "Пропускает логотипы и вступительные ролики при новом запуске."
+    },
+    "Image Quality": {
+      "fr": "Qualité d’image",
+      "de": "Bildqualität",
+      "it": "Qualità dell’immagine",
+      "es": "Calidad de imagen",
+      "ja": "Image Quality  画質",
+      "zh-TW": "Image Quality  影像品質",
+      "ko": "Image Quality  화질",
+      "ru": "Качество изображения"
+    },
+    "Effects": {
+      "fr": "Effets",
+      "de": "Effekte",
+      "it": "Effetti",
+      "es": "Efectos",
+      "ja": "Effects  エフェクト",
+      "zh-TW": "Effects  特效",
+      "ko": "Effects  효과",
+      "ru": "Эффекты"
+    },
+    "Shadows": {
+      "fr": "Ombres",
+      "de": "Schatten",
+      "it": "Ombre",
+      "es": "Sombras",
+      "ja": "Shadows  影",
+      "zh-TW": "Shadows  陰影",
+      "ko": "Shadows  그림자",
+      "ru": "Тени"
+    },
+    "Video": {
+      "fr": "Vidéo",
+      "de": "Video  Wiedergabe",
+      "it": "Video  Filmati",
+      "es": "Vídeo",
+      "ja": "Video  動画",
+      "zh-TW": "Video  影片",
+      "ko": "Video  동영상",
+      "ru": "Видео"
+    },
+    "General": {
+      "fr": "Général",
+      "de": "Allgemein",
+      "it": "Generali",
+      "es": "General  Opciones generales",
+      "ja": "General  一般",
+      "zh-TW": "General  一般",
+      "ko": "General  일반",
+      "ru": "Общие"
+    },
+    "Restart the game to switch to or from Russian.": {
+      "fr": "Redémarrez le jeu pour changer la langue russe.",
+      "de": "Für Russisch das Spiel nach dem Sprachwechsel neu starten.",
+      "it": "Riavvia il gioco per cambiare la lingua russa.",
+      "es": "Reinicia el juego para cambiar el idioma ruso.",
+      "ja": "ロシア語への切り替えと解除には、ゲームの再起動が必要です。",
+      "zh-TW": "切換俄文前後皆須重新啟動遊戲。",
+      "ko": "러시아어로 전환하거나 해제하려면 게임을 다시 시작하세요.",
+      "ru": "Для смены русского языка перезапустите игру."
+    }
+  }
+}

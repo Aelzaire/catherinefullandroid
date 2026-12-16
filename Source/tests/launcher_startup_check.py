@@ -4,11 +4,24 @@ Builds only a small test harness, never Catherine or its asset installer.
 """
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+# Beta 70 rejects format-only key inputs and formats on shared keys.
+profile = json.loads((ROOT / 'recomplauncher.json').read_text(encoding='utf-8'))
+inputs = {item['id']: item for item in profile['inputs']}
+assert inputs['keys']['role'] == 'key' and inputs['keys']['shared'] == 'switch.prod-keys'
+assert 'formats' not in inputs['keys']
+assert inputs['update']['optional'] is True
+# Show the key picker before the base game is selected.
+assert inputs['game']['role'] == 'game'
+assert not inputs['keys'].get('optional', False)
+assert not any('keys' in fmt.get('requires', []) for item in inputs.values() for fmt in item.get('formats', []))
+assert '--keys={input:keys}' in profile['prepare']['args']
+
 unit = next(u for u in json.loads((ROOT / 'Source/build-manifest.json').read_text())['units'] if u['id'] == 2)
 out = ROOT / 'Build/launcher-startup-test'
 out.mkdir(exist_ok=True)
@@ -18,6 +31,12 @@ source.write_text(r'''
 #include "SOURCE"
 #undef main
 #include <assert.h>
+int catherine_check_game_updates(void){
+    if(getenv("EXPECT_DATA"))assert(_wgetenv(L"RECOMPLAUNCHER_DATA")&&!_wcsicmp(_wgetenv(L"EXPECT_CWD"),_wgetenv(L"RECOMPLAUNCHER_DATA")));
+    return 0;
+}
+void catherine_error_init(void){}
+void catherine_error_directory(const wchar_t* directory){(void)directory;}
 int catherine_dev_loader_pending(void){return 0;}
 int catherine_dev_loader_startup_menu(void){return 0;}
 void catherine_dev_loader_set_startup_menu(int v){(void)v;}
@@ -27,30 +46,40 @@ unsigned catherine_internal_render_height(void){return 720;}
 int asset_pak_initialize(void){return 1;}
 int asset_pak_initialize_from(const wchar_t* p){return 1;}
 const char* asset_pak_error(void){return "fixture";}
+int asset_pak_probe_profile(const wchar_t* path,const char* native_path){return getenv("PRIMARY_PROFILE")?atoi(getenv("PRIMARY_PROFILE")):0;}
 int catherine_asset_setup_launch(const wchar_t* pack,const wchar_t* game,const wchar_t* update,int prepare){
+    assert(!!_wgetenv(L"CATHERINE_INSTALL_RUSSIAN") == !!getenv("EXPECT_RUSSIAN"));
     assert(prepare == atoi(getenv("EXPECT_PREPARE")));
     const wchar_t* expected=_wgetenv(L"EXPECT_GAME");
     assert(expected ? !_wcsicmp(expected,game) : !*game);
     expected=_wgetenv(L"EXPECT_UPDATE");
     assert(expected ? !_wcsicmp(expected,update) : !*update);
+    expected=_wgetenv(L"EXPECT_KEYS");
+    if(expected)assert(!_wcsicmp(expected,_wgetenv(L"CATHERINE_INSTALL_KEYS")));
     wchar_t cwd[32768];assert(GetCurrentDirectoryW(32768,cwd));
     assert(!_wcsicmp(cwd,_wgetenv(L"EXPECT_CWD")));
     if(getenv("RECOMPLAUNCHER_DATA"))assert(!strcmp(getenv("NX_DATA_ROOT"),"."));
     puts("SETUP-CHECKED");
     return atoi(getenv("SETUP_RESULT"));
 }
-int fixture_guest_main(void){puts("GUEST-STARTED");return 77;}
+int fixture_guest_main(void){
+    if(getenv("EXPECT_DATA")){
+        assert(GetFileAttributesW(L"Russian.pak")!=INVALID_FILE_ATTRIBUTES);
+        assert(GetFileAttributesW(L"catherine-settings.ini")!=INVALID_FILE_ATTRIBUTES);
+    }
+    puts("GUEST-STARTED");return 77;}
 int main(void){return wWinMain(NULL,NULL,NULL,0);}
 '''.replace('SOURCE', unit['source']), encoding='utf-8')
 command = unit['command'][:unit['command'].index('-c')]
 command = [arg for arg in command if arg not in ('-DNDEBUG', unit['source']) and not arg.startswith('-fprofile')]
 exe = out / 'startup-test.exe'
 subprocess.run(command + [str(source), '-luser32', '-lshell32', '-o', str(exe)], check=True, cwd=ROOT)
-(out / 'assets-required.json').write_text('{}', encoding='utf-8')
+for resource in ['assets-required.json','assets-required-jpn.json','assets-required-asian.json','assets-required-russian.json','assets-profiles.json']:(out / resource).write_text('{}', encoding='utf-8')
 with tempfile.TemporaryDirectory(prefix='launcher paths ', dir=out) as temporary:
     base = Path(temporary)
-    data, game, update = (base / name for name in ('data cafÃ©', 'game extracted', 'update 1.0.1'))
-    for path in (data, game, update): path.mkdir()
+    data, game, update, keys = (base / name for name in ('data cafÃ©', 'game copy.nsp', 'update 1.0.1.nsp', 'local-test.keys'))
+    data.mkdir()
+    for path in (game,update,keys): path.write_bytes(b'fixture')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('RECOMPLAUNCHER', 'EXPECT_', 'CATHERINE_', 'NX_'))}
     env.update(EXPECT_PREPARE='1', EXPECT_CWD=str(data), RECOMPLAUNCHER_DATA=str(data), SETUP_RESULT='0')
     def run(args, code, environment=env, guest=False):
@@ -59,18 +88,47 @@ with tempfile.TemporaryDirectory(prefix='launcher paths ', dir=out) as temporary
         assert (b'GUEST-STARTED' in result.stdout) == guest, result.stdout
         return result
     run(['--prepare'], 0)
+    run(['--prepare','--download-russian'],0,dict(env,EXPECT_RUSSIAN='1'))
+    run(['--prepare'],0,dict(env,RECOMPLAUNCHER_DATA=str(out),EXPECT_CWD=str(out)))
+    run(['--prepare','--assets-pak',str(base/'x.pak')],0)
+    run(['--prepare','--profile','japanese'],0,dict(env,EXPECT_CWD=str(data/'Japanese')))
+    run(['--profile','japanese'],77,dict(env,EXPECT_PREPARE='0',EXPECT_CWD=str(data/'Japanese')),guest=True)
+    run(['--prepare','--profile','asian'],0,dict(env,EXPECT_CWD=str(data/'Asian')))
+    run(['--profile','asian'],77,dict(env,EXPECT_PREPARE='0',EXPECT_CWD=str(data/'Asian')),guest=True)
+    run(['--prepare','--profile','russian'],0,dict(env,EXPECT_CWD=str(data/'Russian')))
+    run(['--profile','russian'],77,dict(env,EXPECT_PREPARE='0',EXPECT_CWD=str(data/'Russian')),guest=True)
+    run(['--profile','western'],77,dict(env,EXPECT_PREPARE='0'),guest=True)
     run(['--prepare', '--game=' + str(game), '--update=' + str(update)], 0,
         dict(env, EXPECT_GAME=str(game), EXPECT_UPDATE=str(update)))
     run(['--prepare', '--game', str(game)], 0, dict(env, EXPECT_GAME=str(game)))
+    run(['--prepare','--game='+str(game),'--keys='+str(keys),'--update='],0,dict(env,EXPECT_GAME=str(game),EXPECT_KEYS=str(keys)))
+    run(['--game='+str(game),'--keys='+str(keys)],77,dict(env,EXPECT_PREPARE='0',EXPECT_GAME=str(game),EXPECT_KEYS=str(keys)),guest=True)
     run(['--prepare'], 9, dict(env, SETUP_RESULT='9'))
-    for args in (['--prepare', '--game'], ['--game=missing', '--prepare'],
-                 ['--prepare', '--dev-menu'], ['--prepare', '--assets-pak', str(base / 'x.pak')],
+    for args in (['--prepare', '--game'],
+                 ['--prepare', '--dev-menu'], ['--profile','unknown'],
                  ['--prepare', '--game=' + str(game), '--game=' + str(game)]):
         run(args, 2)
     run([], 77, dict(env, EXPECT_PREPARE='0'), guest=True)
+    (data/'assets.pak').write_bytes(b'variable compressed size')
+    run(['--prepare','--profile','japanese'],0,dict(env,PRIMARY_PROFILE='1'))
+    (data/'assets.pak').unlink()
     ordinary = dict(env, EXPECT_CWD=str(out), EXPECT_PREPARE='0')
     ordinary.pop('RECOMPLAUNCHER_DATA')
     run([], 77, ordinary, guest=True)
     assert (data / 'assets-required.json').read_text() == '{}'
-    assert (data / 'cache').is_dir()
+    assert not (data / 'cache').exists()
+    install = base / 'direct launch'
+    fallback = install / 'recompdata'
+    fallback.mkdir(parents=True)
+    exe = Path(shutil.copy2(exe, install))
+    for resource in out.glob('assets-*.json'):
+        shutil.copy2(resource, install)
+    for name in ('Russian.pak', 'catherine-settings.ini'):
+        (fallback/name).touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(install)), guest=True)
+    (fallback/'assets.pak').touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(fallback), EXPECT_DATA='1'), guest=True)
+    run([], 77, dict(env, EXPECT_PREPARE='0', EXPECT_CWD=str(data)), guest=True)
+    (install/'assets.pak').touch()
+    run([], 77, dict(ordinary, EXPECT_CWD=str(install)), guest=True)
 print('Launcher startup passed: Unicode/spaces, optional update, failure codes, data paths, setup-only and ordinary launch.')

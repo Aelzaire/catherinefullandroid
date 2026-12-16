@@ -10,6 +10,8 @@
 #define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
 #endif
 uint64_t catherine_camera_render_clock(void);
+int catherine_native_field_enabled(void);
+int catherine_native_presentation_enabled(void);
 uint64_t catherine_announcement_frame_clock(void);
 typedef struct CatherineWalkingHistory {
     uint64_t owner,root_class,child_class,wrapper,wrapper_class,model;
@@ -37,6 +39,8 @@ static int catherine_walking_owner(uint64_t owner,uint64_t caller) {
 }
 static void catherine_walking_begin(CatherineWalkingSample *sample,uint64_t owner,uint64_t caller) {
     memset(sample,0,sizeof *sample);sample->owner=owner;sample->caller=caller;
+    // Native field motion advances the current component and publishes it directly.
+    if(catherine_native_field_enabled()||catherine_native_presentation_enabled()){catherine_walking_invalidate(owner);return;}
     if((caller!=0x70000b7d40ull&&caller!=0x70000cce50ull)||!catherine_high_refresh_active()||
        (LD8(0x7000d06360ull)&1u)||owner<0x10ull){catherine_walking_invalidate(owner);return;}
     if(!catherine_walking_owner(owner,caller)){catherine_walking_invalidate(owner);return;}
@@ -111,4 +115,26 @@ static void catherine_walking_model_published(CatherineWalkingSample *sample) {
         history->last_model_position[i]=actual;
     }
     history->model_valid=1;
+}
+
+/* The bar camera follows the same presented position as Vincent's walking
+   model. Keep its target separate from authoritative collision coordinates. */
+int catherine_bar_walk_camera_position(uint64_t actor,uint32_t output[3]) {
+    if(catherine_native_presentation_enabled() || !output || !catherine_high_refresh_active() || (LD8(0x7000d06360ull)&1u))return 0;
+    const uint64_t cell=LD64(0x7000cca2c8ull),root=cell?LD64(cell):0;
+    if(!root || actor!=root+0x80ull || !catherine_walking_owner(actor+0x10ull,0x70000b7d40ull))return 0;
+    const uint32_t epoch=(uint32_t)(catherine_announcement_frame_clock()>>32);
+    for(unsigned i=0;i<4;i++) {
+        const CatherineWalkingHistory *history=&catherine_walking_histories[i];
+        if(!history->valid || !history->model_valid || history->owner!=actor+0x10ull || history->epoch!=epoch)continue;
+        if(history->root_class!=LD64(actor) || history->child_class!=LD64(actor+0x10ull) ||
+           history->wrapper!=LD64(actor+0x20ull) || !history->wrapper ||
+           history->wrapper_class!=LD64(history->wrapper) || !history->model)return 0;
+        for(unsigned j=0;j<3;j++) {
+            uint32_t value=history->last_model_position[j];float f;memcpy(&f,&value,4);
+            if(!isfinite(f) || LD32(history->model+0x5d0+4*j)!=value)return 0;
+        }
+        memcpy(output,history->last_model_position,3*sizeof *output);return 1;
+    }
+    return 0;
 }

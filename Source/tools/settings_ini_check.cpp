@@ -1,15 +1,28 @@
 #include "catherine_settings_win.h"
 #include "config_pc_host.h"
+#include "graphics_menu_settings.h"
 #include "catherine_shadow_quality.h"
+#include "catherine_refresh_policy.h"
+#include "catherine_refresh.h"
+#include "pc_localization.h"
 #include <array>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 
-extern "C" int catherine_mode_intro_should_play(unsigned, unsigned);
+extern "C" unsigned catherine_legacy_intro_flags(void);
 extern "C" int catherine_title_mouse_enabled();
-extern "C" int catherine_native_gpu_skinning_enabled();
+extern "C" void catherine_menu_cursor_set(unsigned, int);
+extern "C" int asset_pak_russian_available(void){return 0;}
+extern "C" const void* asset_pak_russian_font(void){return nullptr;}
+static uint64_t fixture_romfs_size;
+static int fixture_profile;
+extern "C" int asset_pak_peek_profile(void){return fixture_profile;}
+extern "C" uint64_t asset_pak_romfs_size(void) { return fixture_romfs_size; }
+extern "C" int asset_pak_contains(const char*) { return fixture_romfs_size==15118344896ull; }
+extern "C" uint64_t asset_pak_peek_romfs_size(void){return fixture_romfs_size;}
+extern "C" int asset_pak_peek_contains(const char* name){return asset_pak_contains(name);}
 using namespace catherine;
 using Game = std::array<unsigned char, 0x9b60>;
 
@@ -36,18 +49,298 @@ static void check_persisted(const HostSettings& s) {
 int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string mode = argv[1];
+    if(mode=="camera-save"){
+        auto start=host_settings();assert(start.camera_preset==0);
+        begin_bindings_settings();auto draft=bindings_settings();draft.camera_preset=2;draft.player2.camera_preset=1;
+        assert(store_bindings_draft(draft)&&bindings_settings_dirty());
+        assert(host_settings().camera_preset==0);discard_bindings_settings();assert(!bindings_settings_dirty());
+        begin_bindings_settings();assert(store_bindings_draft(draft));assert(save_bindings_settings());
+        assert(host_settings().camera_preset==2&&host_settings().player2.camera_preset==0);
+        discard_bindings_settings();begin_bindings_settings(1);draft=bindings_settings();draft.player2.camera_preset=1;
+        assert(store_bindings_draft(draft)&&save_bindings_settings());return 0;
+    }
+    if(mode=="camera-load"){
+        const auto loaded=host_settings();assert(loaded.camera_preset==2&&loaded.player2.camera_preset==1);return 0;
+    }
+    if(mode=="japanese-profile")fixture_profile=1;
+    if(mode.rfind("asian-profile-",0)==0)fixture_profile=2;
+    if(mode.rfind("russian-profile-",0)==0)fixture_romfs_size=15118344896ull;
     auto s = host_settings();
+    if(mode.rfind("russian-profile-",0)==0){int expected=std::stoi(mode.substr(16));assert(catherine_text_language_index()==expected&&s.text_language==expected);if(expected==8)assert(std::string(catherine_pc_localize("Text Language"))=="\u042f\u0437\u044b\u043a \u0442\u0435\u043a\u0441\u0442\u0430");return 0;}
+    if(mode=="japanese-profile" || mode.rfind("asian-profile-",0)==0) {
+        // Old regional INIs used 0 to reach sound/. The runtime must now use
+        // Japanese semantics, without touching the save's Catherine choice.
+        unsigned char regional_game[0xd000]={};
+        regional_game[0xc914]=9;
+        catherine_load_native_config(regional_game,1);
+        assert(regional_game[0x301]==1 && regional_game[0xc914]==9);
+        assert(catherine_save_native_config(regional_game,1));
+        regional_game[0x301]=0;
+        catherine_load_native_config(regional_game,1);
+        assert(regional_game[0x301]==1 && regional_game[0xc914]==9);
+    }
+
+    if(mode.rfind("skip-startup-",0)==0){
+        const bool expected=mode.back()=='1';
+        assert(bool(catherine_skip_startup_logos())==expected);
+        auto edited=s;edited.fps=120;assert(store_host_settings(edited));
+        assert(bool(catherine_skip_startup_logos())==expected);
+        return 0;
+    }
+    if(mode=="fps-default"||mode=="fps-invalid"||mode=="fps-custom"){
+        const bool custom=mode=="fps-custom";
+        assert(s.fps_counter==(custom?4:0));
+        assert(requested_fps_counter()==s.fps_counter);
+        const auto style=fps_counter_style();
+        assert(style.size==(custom?36:28)&&style.color==(custom?0x00ffffffu:0xffff00ffu));
+        assert(style.font==(custom?"Consolas":"Fraps"));
+        begin_config_settings();auto edited=s;edited.fps_counter=2;assert(store_host_settings(edited));
+        assert(requested_fps_counter()==s.fps_counter);apply_graphics_settings();assert(requested_fps_counter()==2);
+        assert(end_config_settings());assert(requested_fps_counter()==s.fps_counter);
+        assert(store_host_settings(s));
+        return 0;
+    }
     auto game = native_fixture();
-    if (mode.starts_with("shadow-resolution-")) {
+    if(mode=="graphics-live-draft") {
+        const auto original=active_graphics_settings();const auto version=graphics_settings_version();
+        const auto path=std::filesystem::current_path()/"catherine-settings.ini";
+        const auto bytes=[](const auto& path){std::ifstream f(path);return std::string(std::istreambuf_iterator<char>(f),{});};
+        { std::ofstream ini(path,std::ios::app);ini<<"\n[Updater]\nSkippedVersion=v2.0.1\n"; }
+        const auto previous_file=bytes(path);
+        begin_config_settings();
+        for(auto [field,choice]:{std::pair{PC_VSYNC,1},std::pair{PC_INTERNAL_RESOLUTION,3},std::pair{PC_SHADOW_RESOLUTION,1},
+                std::pair{PC_SHADOW_FILTERING,0},std::pair{PC_ANISOTROPIC_FILTERING,3},std::pair{PC_DOF_QUALITY,2},
+                std::pair{PC_DISTORTION_FILTER,0},std::pair{PC_SUPERSAMPLING,1}})assert(graphics_menu_setting(field,100+choice));
+        auto draft=host_settings();draft.anti_aliasing=3;draft.movie_interpolation=120;assert(store_host_settings(draft));
+        assert(graphics_settings_pending()&&same_graphics_settings(active_graphics_settings(),original));
+        assert(graphics_settings_version()==version&&bytes(path)==previous_file);
+        assert(!save_config_settings()&&bytes(path)==previous_file);
+        apply_graphics_settings();assert(!graphics_settings_pending()&&same_graphics_settings(active_graphics_settings(),draft));
+        assert(graphics_settings_version()>version&&requested_post_anti_aliasing()==2);
+        assert(catherine_requested_movie_interpolation()==120&&catherine_shadow_resolution_setting()==2048);
+        assert(!requested_shadow_filtering()&&!requested_distortion_filter()&&requested_supersampling());
+        assert(catherine_depth_of_field_scale()==50&&requested_anisotropic_filtering_level()==4);
+        assert(requested_presentation_settings()&1);assert(bytes(path)==previous_file);
+        restore_graphics_settings(original);assert(same_graphics_settings(host_settings(),original));
+        assert(same_graphics_settings(active_graphics_settings(),original)&&bytes(path)==previous_file);
+        assert(store_host_settings(draft));apply_graphics_settings();assert(save_config_settings());assert(end_config_settings());
+        assert(bytes(path).find("SkippedVersion=v2.0.1")!=std::string::npos);
+        assert(same_graphics_settings(active_graphics_settings(),draft));
+        const auto saved_file=bytes(path);
+        begin_config_settings();auto changed=draft;changed.supersampling=false;changed.distortion_filter=true;changed.shadow_filtering=true;
+        assert(store_host_settings(changed));apply_graphics_settings();assert(end_config_settings());
+        assert(same_graphics_settings(host_settings(),draft)&&same_graphics_settings(active_graphics_settings(),draft));
+        assert(bytes(path)==saved_file);
+        std::cout<<"PASS all graphics draft/apply/revert/save/discard and renderer getters"<<std::endl;return 0;
+    }
+    if(mode.rfind("asian-profile-",0)==0) {
+        const bool korean=mode=="asian-profile-ko";
+        const int original=korean?7:6;
+        assert(catherine_text_language_index()==original);
+        const auto label=std::string(catherine_pc_localize("Text Language"));
+        assert(label!= "Text Language" && !label.empty());
+        begin_config_settings();s.text_language=korean?6:7;assert(store_host_settings(s));
+        assert(catherine_text_language_index()==original);
+        assert(end_config_settings());assert(catherine_text_language_index()==original);
+        begin_config_settings();s=host_settings();s.text_language=korean?6:7;assert(store_host_settings(s));
+        assert(save_config_settings());assert(catherine_text_language_index()==(korean?6:7));
+        assert(std::string(catherine_pc_localize("Text Language"))!=label);
+        assert(end_config_settings());s.text_language=original;assert(store_host_settings(s));assert(catherine_text_language_index()==original);
+        assert(std::string(catherine_text_language_code())=="en-US");
+        return 0;
+    }
+    if(mode.rfind("distortion-filter-",0)==0) {
+        const bool expected=mode.back()=='1';
+        assert(s.distortion_filter==expected && requested_distortion_filter()==expected);
+        begin_config_settings();s.distortion_filter=!expected;assert(store_host_settings(s));
+        assert(requested_distortion_filter()==expected);
+        assert(end_config_settings());assert(host_settings().distortion_filter==expected);
+        assert(store_host_settings(host_settings()));return 0;
+    } else if(mode.rfind("supersampling-",0)==0) {
+        const bool expected=mode.back()=='1';
+        assert(s.supersampling==expected && requested_supersampling()==expected);
+        for(unsigned height:{720u,1080u,1440u,2160u})assert(supersampled_height(height,expected)==(expected?height*2:height));
+        const auto startup_height=catherine_internal_render_height();
+        begin_config_settings();s.supersampling=!expected;assert(store_host_settings(s));
+        assert(requested_supersampling()==expected && catherine_internal_render_height()==startup_height);
+        assert(end_config_settings());assert(host_settings().supersampling==expected);
+        assert(store_host_settings(host_settings()));return 0;
+    } else if(mode.rfind("effect-quality-",0)==0) {
+        const auto first=mode.find('-',15);
+        const int scale=std::stoi(mode.substr(15,first-15));
+        const bool shadow=std::stoi(mode.substr(first+1));
+        assert(s.depth_of_field_scale==scale && s.shadow_filtering==shadow);
+        assert(catherine_depth_of_field_scale()==unsigned(scale) && requested_shadow_filtering()==shadow);
+        begin_config_settings();s.depth_of_field_scale=25;s.shadow_filtering=!shadow;
+        assert(store_host_settings(s));
+        // INI-only choices stay fixed for this process, including Config drafts.
+        assert(catherine_depth_of_field_scale()==unsigned(scale) && requested_shadow_filtering()==shadow);
+        assert(end_config_settings());assert(host_settings().depth_of_field_scale==scale);
+        s=host_settings();s.depth_of_field_scale=-1;assert(!store_host_settings(s));
+        s.depth_of_field_scale=101;assert(!store_host_settings(s));
+        assert(store_host_settings(host_settings()));return 0;
+    } else if(mode.rfind("anisotropic-",0)==0) {
+        const auto split=mode.find('-',12);
+        const int expected_mode=std::stoi(mode.substr(12,split-12));
+        const int expected_level=std::stoi(mode.substr(split+1));
+        assert(s.anisotropic_filtering==expected_mode && s.anisotropic_filtering_level==expected_level);
+        assert(requested_anisotropic_filtering()==expected_mode && requested_anisotropic_filtering_level()==expected_level);
+        begin_config_settings();s.anisotropic_filtering=2;s.anisotropic_filtering_level=4;assert(store_host_settings(s));
+        assert(requested_anisotropic_filtering()==expected_mode && requested_anisotropic_filtering_level()==expected_level);
+        apply_graphics_settings();assert(requested_anisotropic_filtering()==2 && requested_anisotropic_filtering_level()==4);
+        assert(end_config_settings());
+        assert(requested_anisotropic_filtering()==expected_mode && requested_anisotropic_filtering_level()==expected_level);
+        return 0;
+    } else if(mode.rfind("quality-aa-",0)==0) {
+        const int expected=std::stoi(mode.substr(11));assert(s.anti_aliasing==expected);
+        assert(requested_anti_aliasing()==anti_aliasing_samples(expected));
+        assert(requested_post_anti_aliasing()==(expected==1?1:(expected==3||expected==16)?2:0));
+        begin_config_settings();s.anti_aliasing=16;assert(store_host_settings(s));
+        assert(requested_anti_aliasing()==anti_aliasing_samples(expected));
+        apply_graphics_settings();assert(requested_anti_aliasing()==8 && requested_post_anti_aliasing()==2);
+        assert(end_config_settings());assert(host_settings().anti_aliasing==expected);
+        s.anti_aliasing=7;assert(!store_host_settings(s));return 0;
+    } else if(mode=="japanese-profile") {
+        assert(catherine_text_language_index()==5 && std::string(catherine_text_language_code())=="ja");
+        assert(std::string(catherine_pc_localize("Text Language"))=="\u8868\u793a\u8a00\u8a9e");
+        const uint16_t* japanese=catherine_pc_localize_utf16("Leave the game.");
+        assert(japanese[0]==0x30b2 && japanese[1]==0x30fc && japanese[9]==0x3002 && japanese[10]==0);
+        uint16_t bounded[3]={1,1,0x5555};
+        assert(catherine_pc_text_utf16(bounded,2,"Text Language")==1 && bounded[0]==0x8868 && bounded[1]==0 && bounded[2]==0x5555);
+        fixture_romfs_size=14940507876ull;
+        assert(catherine_text_language_index()==5);
+        fixture_romfs_size=12277427361ull;
+        assert(catherine_text_language_index()==5); // Package size cannot change its file-derived profile.
+        fixture_profile=0;
+        assert(catherine_text_language_index()==s.text_language);
+        return 0;
+    } else if (mode.rfind("text-language-",0)==0) {
+        assert(std::string(catherine_text_language_code())==mode.substr(14));
+        const int original=s.text_language;
+        const char* labels[]={"Text Language","Langue du texte","Textsprache","Lingua del testo","Idioma del texto"};
+        assert(std::string(catherine_pc_localize("Text Language"))==labels[original]);
+        const uint16_t* accents=catherine_pc_localize_utf16("Français");
+        assert(accents[4]==0xe7 && accents[7]=='s' && !accents[8]);
+        uint16_t bounded[3]={1,1,0x5555};
+        assert(catherine_pc_text_utf16(bounded,2,"Français")==1 && bounded[1]==0 && bounded[2]==0x5555);
+        begin_config_settings();s.text_language=(original+1)%5;assert(store_host_settings(s));
+        assert(host_settings().text_language==s.text_language);
+        assert(catherine_text_language_index()==original);
+        assert(std::string(catherine_pc_localize("Text Language"))==labels[original]);
+        assert(end_config_settings());assert(host_settings().text_language==original);
+        assert(catherine_text_language_index()==original);
+        assert(std::string(catherine_pc_localize("Text Language"))==labels[original]);
+        begin_config_settings();s=host_settings();s.text_language=(original+1)%5;
+        assert(store_host_settings(s));assert(catherine_text_language_index()==original);
+        assert(save_config_settings());const int applied=s.text_language;
+        assert(catherine_text_language_index()==applied);
+        assert(std::string(catherine_pc_localize("Text Language"))==labels[applied]);
+        s.text_language=(applied+1)%5;assert(store_host_settings(s));
+        assert(catherine_text_language_index()==applied);
+        assert(end_config_settings());assert(host_settings().text_language==applied);
+        assert(catherine_text_language_index()==applied);
+        s=host_settings();s.text_language=original;assert(store_host_settings(s));
+        s=host_settings();s.text_language=-1;assert(!store_host_settings(s));
+        s.text_language=9;assert(!store_host_settings(s));
+        s.text_language=original;s.fps=60;assert(store_host_settings(s));
+        assert(std::string(catherine_text_language_code())==mode.substr(14));
+        return 0;
+    }
+    if (mode.rfind("aspect-",0)==0) {
+        const int expected=mode.back()-'0';
+        assert(s.aspect_ratio==expected);
+        const double ratios[]{0,16.0/9.0,21.0/9.0,32.0/9.0};
+        assert(catherine_forced_aspect_ratio()==ratios[expected]);
+        assert(bool(catherine_black_bar_ultrawide_enabled())==(expected==0));
+        s.button_prompts=(s.button_prompts+1)%5;assert(store_host_settings(s));
+        assert(host_settings().aspect_ratio==expected);
+        return 0;
+    }
+    if (mode == "pause-hud") {
+        catherine_ui_canvas_set(CATHERINE_UI_PUZZLE_HUD, 1);
+        for (int cursor : {0, 1, 0}) {
+            catherine_menu_cursor_set(1, cursor);
+            assert(catherine_ui_canvas_puzzle_hud() && catherine_ui_canvas_preserve_hud());
+            assert(bool(catherine_ui_canvas_centered()) == bool(cursor));
+            assert(!catherine_menu_navigation_active());
+        }
+        catherine_menu_cursor_set(8,1);
+        assert(catherine_menu_navigation_active());
+        assert(catherine_ui_canvas_centered());
+        assert(!catherine_ui_canvas_puzzle_hud() && !catherine_ui_canvas_preserve_hud());
+        catherine_menu_cursor_set(8,0);
+        assert(catherine_ui_canvas_puzzle_hud() && catherine_ui_canvas_preserve_hud());
+        catherine_ui_canvas_set(CATHERINE_UI_PUZZLE_HUD, 0);
+        assert(!catherine_ui_canvas_puzzle_hud() && !catherine_ui_canvas_preserve_hud());
+        catherine_ui_canvas_set(CATHERINE_UI_ARCADE, 1);
+        assert(catherine_ui_canvas_arcade() && catherine_ui_canvas_centered());
+        assert(!catherine_ui_canvas_puzzle_hud() && !catherine_ui_canvas_preserve_hud());
+        catherine_menu_cursor_set(32,1);
+        assert(catherine_ui_canvas_arcade() && catherine_ui_canvas_centered());
+        catherine_menu_cursor_set(32,0);
+        assert(!catherine_menu_navigation_active());
+        catherine_ui_canvas_set(CATHERINE_UI_SAVE,1);assert(catherine_menu_navigation_active());
+        catherine_ui_canvas_set(CATHERINE_UI_SAVE,0);
+        catherine_menu_cursor_set(1,1);assert(!catherine_menu_navigation_active());
+        catherine_menu_navigation_set(1,1);assert(catherine_menu_navigation_active());
+        catherine_menu_navigation_set(1,0);assert(!catherine_menu_navigation_active());
+        catherine_menu_cursor_set(1,0);
+        catherine_ui_canvas_set(CATHERINE_UI_ARCADE, 0);
+        assert(!catherine_ui_canvas_arcade() && !catherine_ui_canvas_centered());
+        return 0;
+    }
+    if (mode == "exclusive-fullscreen-0" || mode == "exclusive-fullscreen-1") {
+        assert(HostSettings{}.fullscreen && !HostSettings{}.exclusive_fullscreen);
+        const bool expected=mode.back()=='1';assert(s.fullscreen && s.exclusive_fullscreen==expected);
+        assert(display_mode(s)==(expected?2u:1u));
+        begin_config_settings();auto changed=s;changed.exclusive_fullscreen=!expected;
+        assert(store_host_settings(changed));assert(end_config_settings());
+        assert(host_settings().exclusive_fullscreen==expected);
+        assert(store_host_settings(s));return 0;
+    }
+    if (mode == "fullscreen-0" || mode == "fullscreen-1") {
+        assert(HostSettings{}.fullscreen);
+        const bool expected=mode.back()=='1';
+        assert(s.fullscreen==expected);
+        s.fullscreen=!expected;assert(store_host_settings(s));
+        assert(host_settings().fullscreen==!expected);
+        s.fullscreen=expected;assert(store_host_settings(s));
+        assert(host_settings().fullscreen==expected);
+        return 0;
+    }
+    if (mode == "black-bars-0" || mode == "black-bars-1") {
+        const bool expected=mode.back()=='1';
+        assert(bool(catherine_black_bar_ultrawide_enabled())==expected);
+        s.button_prompts=(s.button_prompts+1)%5;
+        assert(store_host_settings(s));
+        assert(bool(catherine_black_bar_ultrawide_enabled())==expected);
+        begin_config_settings();s=host_settings();s.button_prompts=(s.button_prompts+1)%5;
+        assert(store_host_settings(s));assert(save_config_settings());assert(end_config_settings());
+        assert(bool(catherine_black_bar_ultrawide_enabled())==expected);
+        return 0;
+    }
+    if (mode == "fps-40") {
+        assert(s.fps == 40 && catherine_requested_refresh_rate() == 40);
+        assert(step_fps_limit(30, 1) == 40 && step_fps_limit(40, 1) == 60);
+        assert(step_fps_limit(60, -1) == 40 && step_fps_limit(40, -1) == 30);
+        assert(step_fps_limit(240, -1) == 120 && step_fps_limit(kUnlimitedFps, -1) == 240);
+        const auto pacing = catherine::refresh::policy(40, false);
+        assert(pacing.period == 25'000'000 && pacing.high && !pacing.unpaced);
+        assert(store_host_settings(s));
+        std::cout << "40 FPS load/save, cycling and 25 ms pacing passed\n";
+        return 0;
+    } else if (mode.starts_with("shadow-resolution-")) {
         const int expected = std::stoi(mode.substr(18));
         assert(catherine_shadow_resolution_setting() == expected);
         s.button_prompts = (s.button_prompts + 1) % 5;
         assert(store_host_settings(s));
         assert(catherine_shadow_resolution_setting() == expected);
         assert(catherine_shadow_resolution_for_height(0, 720) == 4096);
-        assert(catherine_shadow_resolution_for_height(0, 1080) == 4096);
+        assert(catherine_shadow_resolution_for_height(0, 1080) == 8192);
         assert(catherine_shadow_resolution_for_height(0, 1440) == 8192);
-        assert(catherine_shadow_resolution_for_height(0, 2160) == 8192);
+        assert(catherine_shadow_resolution_for_height(0, 2160) == 16384);
+        assert(catherine_shadow_resolution_for_height(0, 2880) == 16384);
+        assert(catherine_shadow_resolution_for_height(0, 4320) == 16384);
         assert(catherine_shadow_resolution_for_height(2048, 2160) == 2048);
         assert(catherine_shadow_resolution_for_height(4096, 720) == 4096);
         assert(catherine_shadow_resolution_with_limit(8192, 4096) == 4096);
@@ -55,18 +348,11 @@ int main(int argc, char** argv) {
         assert(catherine_shadow_resolution_with_limit(4096, 8192) == 4096);
         return 0;
     }
-    if (mode == "native-skinning-startup") {
-        assert(catherine_native_gpu_skinning_enabled());
-        return 0;
-    }
-    if (mode == "native-skinning-0" || mode == "native-skinning-1") {
-        const bool expected = mode.back() == '1';
-        assert(bool(catherine_native_gpu_skinning_enabled()) == expected);
-        // An unrelated menu change must preserve the startup renderer choice.
-        s.button_prompts = (s.button_prompts + 1) % 5;
-        assert(store_host_settings(s));
-        assert(bool(catherine_native_gpu_skinning_enabled()) == expected);
-        return 0;
+    if (mode == "cpu-skinning-startup") return 0;
+    if (mode == "cpu-skinning") {
+        // Persisting settings must retire legacy GPU-skinning keys/comments.
+        s.button_prompts=(s.button_prompts+1)%5;
+        assert(store_host_settings(s));return 0;
     }
     if (mode == "upscale-policy") {
         for(int mode=0;mode<=4;++mode) {
@@ -118,15 +404,8 @@ int main(int argc, char** argv) {
     if (mode == "dev-default-off" || mode == "dev-opt-in") {
         assert(bool(catherine_dev_enabled()) == (mode == "dev-opt-in"));
         assert(store_host_settings(s));
-    } else if (mode == "intro-first" || mode == "intro-repeat") {
-        const int expected = mode == "intro-first";
-        assert(catherine_mode_intro_should_play(102, 10) == expected);
-        assert(catherine_mode_intro_should_play(101, 11) == expected);
-        assert(catherine_mode_intro_should_play(450, 10) == expected);
-        assert(catherine_mode_intro_should_play(102, 10) == 0);
-        assert(catherine_mode_intro_should_play(101, 11) == 0);
-        assert(catherine_mode_intro_should_play(103, 10) == 1);
-        assert(catherine_mode_intro_should_play(101, 10) == 1);
+    } else if (mode == "intro-legacy" || mode == "intro-native") {
+        assert(catherine_legacy_intro_flags() == (mode == "intro-legacy" ? 11u : 0u));
         begin_config_settings();
         s.fps = 30;
         assert(store_host_settings(s));

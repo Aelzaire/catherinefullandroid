@@ -14,10 +14,13 @@
 #include "nvn_astc.h"
 #include "nvn_pipeline.h"
 #include "nvn_vk.h"
+#include "C:/catherine/recomp/Source/native-renderer/image_format_fallback.h"
 #include "nvn_controller_art.h"
 #include "native_upload.h"
 #include "native_transfers.h"
 #include "C:/catherine/native-gpu-experiment/Source/shadow_quality.h"
+#include "C:/catherine/recomp/Source/native-renderer/screen_effect_quality.h"
+#include "C:/catherine/recomp/Source/native-renderer/nightmare_distortion_filter.h"
 
 namespace nx::nvn {
 
@@ -106,9 +109,11 @@ void copy_buffer_to_texture(VkCommandBuffer cb, const Cmd& cmd, const CmdList& l
     uint32_t bw, bh, bytes;
     format_block(format, bw, bh, bytes);
     const uint32_t host_bytes = vk_block_bytes(image->format);
-    const uint32_t decoded_bytes = astc ? 4 : bc ? bc_decoded_bytes(format) : 0;
+    const auto expansion=rgb_expansion(vk_format(format));
+    const bool rgb=expansion.channel_bytes&&expansion.format==image->format;
+    const uint32_t decoded_bytes = astc ? 4 : bc ? bc_decoded_bytes(format) : rgb ? expansion.channel_bytes*4 : 0;
     const bool different_format = info.view.format && format != texture->format &&
-                                  vk_format(format) != image->format;
+                                  view_format(*image,format) != image->format;
     if ((cmd.mask & (4 | 8 | 16)) || texture->samples > 1 || image->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
         different_format || (host_bytes && host_bytes != (decoded_bytes ? decoded_bytes : bytes))) {
         static unsigned reported = 0;
@@ -159,10 +164,22 @@ void copy_buffer_to_texture(VkCommandBuffer cb, const Cmd& cmd, const CmdList& l
         astc_decode_image(packed, width, height, depth, bw, bh, format >= 0x87, staging.ptr);
     else if (bc)
         bc_decode(format, packed, width, height, depth, staging.ptr);
+    else if (rgb)
+        expand_rgb_texels(packed,staging.ptr,uint64_t(width)*height*depth,expansion);
 
     image = ensure_contents(cb, cmd.a[1]);
     if (!image) return;
-    image->controller_art_id = 0;
+    const bool complete_base=!level && !x && !y && !slice && depth==1 &&
+        uint32_t(width)==image->width && uint32_t(height)==image->height;
+    if(apply_nightmare_distortion_filter(*image,packed,packed_size,format,level,complete_base) && bc)
+        bc_decode(format,packed,width,height,depth,staging.ptr);
+    // Complete mip writes belong to the immutable localized atlas identified
+    // by level zero. Keep that identity, then refresh its complete mip chain.
+    const bool localized_mip=image->controller_art_id>=0x10000u && level>0 && unsigned(level)<image->levels &&
+        !x && !y && !slice && depth==1 && uint32_t(width)==std::max(1u,image->width>>level) &&
+        uint32_t(height)==std::max(1u,image->height>>level);
+    if(localized_mip)image->controller_art_version=0;
+    else image->controller_art_id = 0;
     if (!decoded_bytes && !level && !x && !y && !slice && depth == 1 &&
         uint32_t(width) == image->width && uint32_t(height) == image->height)
         controller_art_identify(*image, packed, packed_size);
@@ -312,6 +329,8 @@ void replay_copy_compat(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
     if (!src || !dst) return;
     shadow_quality::rectangle(*src, info.src);
     shadow_quality::rectangle(*dst, info.dst);
+    screen_effect_quality::rectangle(*src,info.src);
+    screen_effect_quality::rectangle(*dst,info.dst);
     bool same = src == dst;
     static const bool no_same = std::getenv("NX_COPY_NO_SAME_IMAGE") != nullptr;  // bisecting: the old way
     if (same && no_same) return;

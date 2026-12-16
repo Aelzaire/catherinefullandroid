@@ -166,7 +166,9 @@ void push(const A& a, F) {
     std::memcpy(g_ring + off, &h, sizeof h);
     std::memcpy(g_ring + off + sizeof h, &a, sizeof a);
     g_local_write = at + size;
-    g_deferred.fetch_add(1, std::memory_order_relaxed);
+    // SPSC producer is the only writer; telemetry readers still use atomic loads.
+    // A locked read-modify-write is unnecessary for this per-command counter.
+    g_deferred.store(g_deferred.load(std::memory_order_relaxed)+1,std::memory_order_relaxed);
     // Published in groups: a store per record kept the index's cache line bouncing between the two threads.
     // drain() (every submit, and any call that needs the recorded commands) publishes the rest.
     if (++g_unpublished >= 32) publish();
@@ -936,10 +938,24 @@ void VKAPI_CALL thunk_vkCmdBindTransformFeedbackBuffersEXT(VkCommandBuffer comma
     return real_vkCmdBindTransformFeedbackBuffersEXT(commandBuffer, firstBinding, bindingCount, pBuffers, pOffsets, pSizes);
 }
 
+std::atomic<int> frame_prep_vertex_packet_mode{1};
+uint64_t frame_prep_vertex_packet_checks=0;
 void VKAPI_CALL thunk_vkCmdBindVertexBuffers(VkCommandBuffer commandBuffer, uint32_t firstBinding, uint32_t bindingCount, const VkBuffer* pBuffers, const VkDeviceSize* pOffsets) {
     if (!t_replay) return real_vkCmdBindVertexBuffers(commandBuffer, firstBinding, bindingCount, pBuffers, pOffsets);
     auto drain_call = [&]() -> void { g_fallbacks.fetch_add(1, std::memory_order_relaxed); g_fn_drains[38]++; drain(); return real_vkCmdBindVertexBuffers(commandBuffer, firstBinding, bindingCount, pBuffers, pOffsets); };
     if (bindingCount > 16) return drain_call();
+    if(bindingCount==1&&frame_prep_vertex_packet_mode.load(std::memory_order_relaxed)) {
+        struct One {VkCommandBuffer cb;uint32_t first;VkBuffer buffer;VkDeviceSize offset;} a{commandBuffer,firstBinding,pBuffers[0],pOffsets[0]};
+        static_assert(sizeof(One)==32);
+        if(frame_prep_vertex_packet_mode.load(std::memory_order_relaxed)==2) {
+            struct Original {VkCommandBuffer cb;uint32_t first,n;VkBuffer b[16];VkDeviceSize o[16];} old{commandBuffer,firstBinding,bindingCount};
+            std::memcpy(old.b,pBuffers,bindingCount*sizeof(VkBuffer));std::memcpy(old.o,pOffsets,bindingCount*sizeof(VkDeviceSize));
+            if(old.cb!=a.cb||old.first!=a.first||old.n!=1||old.b[0]!=a.buffer||old.o[0]!=a.offset)std::abort();
+            ++frame_prep_vertex_packet_checks;
+        }
+        push(a,[](const One& a){real_vkCmdBindVertexBuffers(a.cb,a.first,1,&a.buffer,&a.offset);});return;
+    }
+
     struct A { VkCommandBuffer cb; uint32_t first, n; VkBuffer b[16]; VkDeviceSize o[16]; } a{commandBuffer, firstBinding, bindingCount};
     std::memcpy(a.b, pBuffers, bindingCount * sizeof(VkBuffer)); std::memcpy(a.o, pOffsets, bindingCount * sizeof(VkDeviceSize));
     push(a, [](const A& a) { real_vkCmdBindVertexBuffers(a.cb, a.first, a.n, a.b, a.o); });
@@ -972,8 +988,18 @@ void VKAPI_CALL thunk_vkCmdBindVertexBuffers3KHR(VkCommandBuffer commandBuffer, 
     return real_vkCmdBindVertexBuffers3KHR(commandBuffer, firstBinding, bindingCount, pBindingInfos);
 }
 
+// Local Beta trial: these Vulkan 1.0 payloads contain only scalar values and
+// fixed arrays. Copy caller storage before returning; larger inputs retain the
+// original drain-and-call route. No Vk*Info2/pNext structures are deferred here.
+bool copied_image_commands(){static const bool on=[] {const char*p=std::getenv("CATHERINE_PARALLEL86_IMAGE_COMMANDS");return p&&p[0]=='1'&&!p[1];}();return on;}
 void VKAPI_CALL thunk_vkCmdBlitImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkImageBlit* pRegions, VkFilter filter) {
     if (!t_replay) return real_vkCmdBlitImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions, filter);
+    if(copied_image_commands()&&regionCount&&regionCount<=8&&pRegions){
+        struct A{VkCommandBuffer cb;VkImage src,dst;VkImageLayout sl,dl;uint32_t count;VkFilter filter;VkImageBlit regions[8];};
+        A a{};a.cb=commandBuffer;a.src=srcImage;a.dst=dstImage;a.sl=srcImageLayout;a.dl=dstImageLayout;a.count=regionCount;a.filter=filter;
+        std::memcpy(a.regions,pRegions,size_t(regionCount)*sizeof(*pRegions));
+        push(a,[](const A&a){real_vkCmdBlitImage(a.cb,a.src,a.sl,a.dst,a.dl,a.count,a.regions,a.filter);});return;
+    }
     auto drain_call = [&]() -> void { g_fallbacks.fetch_add(1, std::memory_order_relaxed); g_fn_drains[42]++; drain(); return real_vkCmdBlitImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions, filter); };
     (void)drain_call;
     if (g_read.load(std::memory_order_relaxed) != g_local_write) g_fn_drains[42]++;
@@ -1064,6 +1090,12 @@ void VKAPI_CALL thunk_vkCmdClearAttachments(VkCommandBuffer commandBuffer, uint3
 
 void VKAPI_CALL thunk_vkCmdClearColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout, const VkClearColorValue* pColor, uint32_t rangeCount, const VkImageSubresourceRange* pRanges) {
     if (!t_replay) return real_vkCmdClearColorImage(commandBuffer, image, imageLayout, pColor, rangeCount, pRanges);
+    if(copied_image_commands()&&rangeCount&&rangeCount<=8&&pColor&&pRanges){
+        struct A{VkCommandBuffer cb;VkImage image;VkImageLayout layout;VkClearColorValue color;uint32_t count;VkImageSubresourceRange ranges[8];};
+        A a{};a.cb=commandBuffer;a.image=image;a.layout=imageLayout;a.count=rangeCount;
+        std::memcpy(&a.color,pColor,sizeof(a.color));std::memcpy(a.ranges,pRanges,size_t(rangeCount)*sizeof(*pRanges));
+        push(a,[](const A&a){real_vkCmdClearColorImage(a.cb,a.image,a.layout,&a.color,a.count,a.ranges);});return;
+    }
     auto drain_call = [&]() -> void { g_fallbacks.fetch_add(1, std::memory_order_relaxed); g_fn_drains[52]++; drain(); return real_vkCmdClearColorImage(commandBuffer, image, imageLayout, pColor, rangeCount, pRanges); };
     (void)drain_call;
     if (g_read.load(std::memory_order_relaxed) != g_local_write) g_fn_drains[52]++;
@@ -1073,6 +1105,12 @@ void VKAPI_CALL thunk_vkCmdClearColorImage(VkCommandBuffer commandBuffer, VkImag
 
 void VKAPI_CALL thunk_vkCmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout, const VkClearDepthStencilValue* pDepthStencil, uint32_t rangeCount, const VkImageSubresourceRange* pRanges) {
     if (!t_replay) return real_vkCmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount, pRanges);
+    if(copied_image_commands()&&rangeCount&&rangeCount<=8&&pDepthStencil&&pRanges){
+        struct A{VkCommandBuffer cb;VkImage image;VkImageLayout layout;VkClearDepthStencilValue value;uint32_t count;VkImageSubresourceRange ranges[8];};
+        A a{};a.cb=commandBuffer;a.image=image;a.layout=imageLayout;a.count=rangeCount;
+        std::memcpy(&a.value,pDepthStencil,sizeof(a.value));std::memcpy(a.ranges,pRanges,size_t(rangeCount)*sizeof(*pRanges));
+        push(a,[](const A&a){real_vkCmdClearDepthStencilImage(a.cb,a.image,a.layout,&a.value,a.count,a.ranges);});return;
+    }
     auto drain_call = [&]() -> void { g_fallbacks.fetch_add(1, std::memory_order_relaxed); g_fn_drains[53]++; drain(); return real_vkCmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount, pRanges); };
     (void)drain_call;
     if (g_read.load(std::memory_order_relaxed) != g_local_write) g_fn_drains[53]++;
@@ -3847,7 +3885,8 @@ void install_on_replay_thread() {
         return;
     }
     const char* e = std::getenv("CATHERINE_PARALLEL86");
-    if (e && e[0] == '0') { g_installed = true; return; }
+    // Keep Vulkan recording inline unless explicitly enabled for diagnostics.
+    if (!e || e[0] != '1') { g_installed = true; return; }
 #ifdef _WIN32
     g_ring = static_cast<uint8_t*>(VirtualAlloc(nullptr, kRing, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
 #else
@@ -4246,7 +4285,9 @@ void install_on_replay_thread() {
     t_replay = true;
 }
 
-bool installed() { return g_installed; }  // perf 2026-11-22
+// Presentation may run separately only when the Vulkan queue wrappers and
+// recorder worker were actually installed, including allocation-failure cases.
+bool installed() { return g_installed && g_owner != 0; }  // perf 2026-11-22
 
 // The deferred commands so far, and how many calls drained the queue or fell back.
 void stats(uint64_t& deferred, uint64_t& drains, uint64_t& fallbacks) {

@@ -42,14 +42,21 @@ struct InputProfile {
     uint64_t bindings = kDefaultBindings;
     std::array<uint16_t,kKeyboardBindings> keyboard = kDefaultKeyboard;
     int movement_preset = 0;
+    int camera_preset = 0; // Mouse / Arrow keys / Numpad 4,8,6,2.
     bool swap_sticks = false;
     bool operator==(const InputProfile&) const = default;
 };
 
+inline void reset_keyboard_controls(InputProfile& profile) {
+    profile.camera_preset = 0;
+    profile.keyboard = default_keyboard(profile.movement_preset);
+}
+
 // Inherit P1's legacy fields so existing graphics/settings clients retain their ABI.
 struct HostSettings : InputProfile {
     int fps = 60;
-    bool fullscreen = false;
+    bool fullscreen = true;
+    bool exclusive_fullscreen = false; // Fullscreen=true is borderless unless explicitly enabled.
     int window_height = 0;
     int anti_aliasing = 0;
     int movie_interpolation = 0;
@@ -67,7 +74,51 @@ struct HostSettings : InputProfile {
     bool triple_buffering = false;
     bool alt_build_mode = false;
     int internal_upscaling = 1; // Off / Auto / 1080p / 1440p / 2160p
+    int aspect_ratio = 0; // INI-only: Auto / 16:9 / 21:9 / 32:9; restart required.
+    int text_language = 0; // English / French / German / Italian / Spanish; applied live.
+    int anisotropic_filtering = 1; // Off / Auto / manual level.
+    int anisotropic_filtering_level = 16;
+    int depth_of_field_scale = 0; // Auto: half below 1440p, full at 1440p+; or explicit percent.
+    bool distortion_filter = true; // Nightmare edge distortion; applied through the graphics preview.
+    bool shadow_filtering = true; // Wider comparison filter; apply in Config.
+    bool disable_cutscene_watermark = false;
+    bool cutscene_subtitles = true;
+    bool fmv_subtitles = true;
+    int music_volume = 100, voice_volume = 100;
+    bool skip_startup_logos = false; // Skip logos/opening movies on the next launch.
+    bool classic_font = false; // Main font replacement; applied when settings are saved.
+    bool supersampling = false; // Double both internal dimensions; apply in Config.
+    int shadow_resolution = 0; // Auto or an explicit shadow-map edge size.
+    int fps_counter = 0; // Off / top left / top right / bottom left / bottom right.
 };
+inline void copy_graphics_settings(HostSettings& to,const HostSettings& from) {
+    to.anti_aliasing=from.anti_aliasing;to.movie_interpolation=from.movie_interpolation;
+    to.internal_upscaling=from.internal_upscaling;to.shadow_resolution=from.shadow_resolution;
+    to.shadow_filtering=from.shadow_filtering;to.anisotropic_filtering=from.anisotropic_filtering;
+    to.anisotropic_filtering_level=from.anisotropic_filtering_level;to.depth_of_field_scale=from.depth_of_field_scale;
+    to.distortion_filter=from.distortion_filter;to.supersampling=from.supersampling;
+    to.vsync=from.vsync;to.triple_buffering=from.triple_buffering;to.fps_counter=from.fps_counter;
+}
+inline bool same_graphics_settings(const HostSettings& a,const HostSettings& b) {
+    return a.anti_aliasing==b.anti_aliasing&&a.movie_interpolation==b.movie_interpolation&&
+        a.internal_upscaling==b.internal_upscaling&&a.shadow_resolution==b.shadow_resolution&&
+        a.shadow_filtering==b.shadow_filtering&&a.anisotropic_filtering==b.anisotropic_filtering&&
+        a.anisotropic_filtering_level==b.anisotropic_filtering_level&&a.depth_of_field_scale==b.depth_of_field_scale&&
+        a.distortion_filter==b.distortion_filter&&a.supersampling==b.supersampling&&a.vsync==b.vsync&&a.triple_buffering==b.triple_buffering&&a.fps_counter==b.fps_counter;
+}
+struct FpsCounterStyle { int size=28; uint32_t color=0xffff00ffu; std::string font="Fraps"; };
+const FpsCounterStyle& fps_counter_style();
+int requested_fps_counter();
+HostSettings active_graphics_settings();
+bool graphics_settings_pending();
+void apply_graphics_settings();
+void restore_graphics_settings(const HostSettings& value);
+uint64_t graphics_settings_version();
+unsigned requested_presentation_settings(); // bit0 VSync, bit1 triple buffering.
+inline unsigned display_mode(const HostSettings& value){return value.fullscreen?(value.exclusive_fullscreen?2u:1u):0u;}
+inline void set_display_mode(HostSettings& value,unsigned mode){value.fullscreen=mode!=0;value.exclusive_fullscreen=mode==2;}
+inline unsigned display_draft(const HostSettings& value){return 4u|display_mode(value)|(unsigned(value.window_height)<<3);}
+inline void apply_display_draft(HostSettings& value,unsigned draft){set_display_mode(value,draft&3u);value.window_height=int(draft>>3);}
 inline InputProfile& input_profile(HostSettings& settings,unsigned player) {
     return player ? settings.player2 : static_cast<InputProfile&>(settings);
 }
@@ -87,7 +138,16 @@ bool controller_swap_sticks();
 void begin_config_settings();
 bool save_config_settings();
 bool end_config_settings();
+inline constexpr int kAntiAliasingModes[]{0,1,3,2,4,8,16};
+inline int anti_aliasing_samples(int mode) { return mode==16?8:mode==3?0:mode; }
+inline unsigned supersampled_height(unsigned base,bool enabled) { return enabled?base*2:base; }
 int requested_anti_aliasing();
+int requested_post_anti_aliasing();
+int requested_anisotropic_filtering();
+int requested_anisotropic_filtering_level();
+bool requested_shadow_filtering();
+bool requested_distortion_filter();
+bool requested_supersampling();
 int button_prompt_style();
 bool store_host_settings(const HostSettings& value, bool explicit_fps = false);
 inline unsigned internal_upscaling_height(int mode, int width, int height, bool fullscreen, int window_height) {

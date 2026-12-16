@@ -9,6 +9,11 @@
 {8, 1024, 1024, "20edb3772eaba9e309af7208ce517d84b08e557d", {12384,209280,406032,594544}, 0x4f6b4047fbf26ed4ull},
 {9, 1024, 1024, "4f2d43a990ba874f9b994efb3720aba87f457ddf", {4128,173376,664464,831984}, 0x20b4ad600aa97c14ull},
 {10, 1024, 256, "6018449f0fb3e0f3481f73ce80f9bd56310d9ce7", {208,74384,108736,140400}, 0xa80c131a9fc64cdcull},
+// Cutscene controls: French, Italian, Spanish, and shared Japanese/Chinese/Korean.
+{10, 1024, 256, "9b2e6c061b373628d4f0a9fb51422a236a88e9ae", {208,74384,108736,140400}, 0x5ff8e92859976a8full},
+{10, 1024, 256, "9b0c081eba7c14fc52335d7478316cb6090bdf69", {208,74384,108736,140400}, 0x2521521fc69bd76full},
+{10, 1024, 256, "c114c3e4b7c61b1952a007fdfb69a963a22dfa59", {208,74384,108736,140400}, 0x2521521fc69bd76full},
+{10, 1024, 256, "1427e96897a4fccc67e7f5d499de412f1b95d0bc", {208,74384,108736,140400}, 0x0ef0907188e9de25ull},
 {11, 1024, 1024, "78b7d17d44d83786e46422be3c5c5e300fe5ad9a", {848,262992,525136,787280}, 0x7291ad06599a2ff4ull},
 {11, 1024, 1024, "66624a01dea1efc85dd96a987a063cefcdac6dd5", {848,262992,525136,787280}, 0x7291ad06599a2ff4ull},
 {11, 1024, 1024, "a29b1fe1518b6136cf67040808c972209485d24c", {848,262992,525136,787280}, 0x7291ad06599a2ff4ull},
@@ -25,3 +30,88 @@
 {14, 1024, 2048, "29f0ac0d71cb4cc746546dfc465707f94c02096d", {4848,287824,648672,852064}, 0x93bc68fa83718ff8ull},
 {14, 1024, 2048, "9f6a3a07e6858944a65a37b59fb3148070fb0ce1", {4848,288320,660576,848112}, 0xda201ad26f49a251ull},
 {15, 2048, 1024, "0c5b70cef44ab82ef734c756299696e01ec278f7", {0,262144,1048576,1572864}, 0xab0e164cac7376d3ull},
+// Validated prompt rectangles match the Western layout; regional resource pixels remain in the package.
+// western keyfree/kfsprite/F/cath_main01sp2.spd
+{8, 1024, 1024, "b4e9d2e141bda1f2dbd4a5b4a864bd7ee31a0ed1", {12384,209280,406032,594544}, 0x03ac48a83e68a441ull},
+// western keyfree/kfsprite/G/cath_main01sp2.spd
+{8, 1024, 1024, "0741338c2977d72711ea74ba7fb0e968bd08d89c", {12384,209280,406032,594544}, 0x60ad7f3684dbb63aull},
+// western keyfree/kfsprite/I/cath_main01sp2.spd
+{8, 1024, 1024, "6a42ac786fac1c263d3f96339171d8a3de573cc9", {12384,209280,406032,594544}, 0xd366ced57bb4060bull},
+// western keyfree/kfsprite/S/cath_main01sp2.spd
+{8, 1024, 1024, "cc3cc0d4167ec0b231cb245d16375135b258b87d", {12384,209280,406032,594544}, 0x867b7f14ef6f4a47ull},
+// japanese keyfree/kfsprite/cath_main01sp2.spd
+{8, 1024, 1024, "a697c76ca8cf9a675c20f760ab6d5049a9ce7a44", {12384,209280,406032,594544}, 0xe31b698f77eaedb7ull},
+// asian keyfree/kfsprite/C/cath_main01sp2.spd
+{8, 1024, 1024, "cd7ea1a092131aba9f06a2a3054155cdf82cbd34", {12384,209280,406032,594544}, 0x4f6b4047fbf26ed4ull},
+// asian keyfree/kfsprite/K/cath_main01sp2.spd
+{8, 1024, 1024, "4f7574b5bb575a57856b61e88f9dde2adab8f9b6", {12384,209280,406032,594544}, 0x1bbd4602d1c0ced4ull},
+// western config/F_config_03.spd
+{9, 1024, 1024, "cc1a1c2f51b154f8c4695fa60e72ea30bdb8a3bd", {4128,173376,664464,831984}, 0x18172063484de48eull},
+// western config/G_config_03.spd
+{9, 1024, 1024, "1656b30e72033685ae06ab88490e7c1615bf4679", {4128,173376,664464,831984}, 0x20b4ad600aa97c14ull},
+// western config/I_config_03.spd
+{9, 1024, 1024, "d4bc0a501da9422573d577a9fdfc788180738c14", {4128,173376,664464,831984}, 0x20b4ad600aa97c14ull},
+// western config/S_config_03.spd
+{9, 1024, 1024, "ee56f27c4fba9c260c0a9c5ed3e16ca593eb4014", {4128,173376,664464,831984}, 0xcac9f4a4b90fb370ull},
+// japanese config/config_03.spd
+{9, 1024, 1024, "5debce3b4ac365654daa82d8154c073123780411", {4128,173376,664464,831984}, 0x5328332302401ba7ull},
+// japanese saveload/saveload_01sp2.spd
+{14, 1024, 2048, "a0f841e02a0bab8d68483d02a9427d403de027e9", {4848,283536,572384,868528}, 0xc2dc4607454f53ebull},
+// asian saveload/C_saveload_01sp2.spd
+{14, 1024, 2048, "4c1f679caf219b18ef590099e60f5b86a1517579", {4848,283536,572384,868528}, 0xa961f8e9e2b1aa9cull},
+// asian saveload/K_saveload_01sp2.spd
+{14, 1024, 2048, "9c7620c6c6646c1110b5fea7e3121fa227729b8d", {4848,283536,572384,868528}, 0xa961f8e9e2b1aa9cull},
+// western makaimura/F_makaimura.APK -> makaimura/makai_qa01sp2.spd
+{13, 1024, 1024, "51464ed39712e7f6110458999ad0dbb5cfa0d602", {2864,121568,301280,508576}, 0x5ef206af21087d8dull},
+// western makaimura/G_makaimura.APK -> makaimura/makai_qa01sp2.spd
+{13, 1024, 1024, "40aca36a0e318e0e7a7380302f7ccd421581695f", {2864,121568,301280,508576}, 0x5ef206af21087d8dull},
+// western makaimura/I_makaimura.APK -> makaimura/makai_qa01sp2.spd
+{13, 1024, 1024, "67cdcee829b4b8cec24ef943de3b3c5683ab9359", {2864,121568,301280,508576}, 0x5ef206af21087d8dull},
+// western makaimura/S_makaimura.APK -> makaimura/makai_qa01sp2.spd
+{13, 1024, 1024, "85e8d23c91049810d2140829ebfa94acedec3d59", {2864,121568,301280,508576}, 0x5ef206af21087d8dull},
+// japanese makaimura/makaimura.APK -> makaimura/makai_qa01sp2.spd
+{13, 1024, 1024, "dc13de2641d55708f85bba9d2efd6d1509202c85", {2864,121568,301280,508576}, 0x40b0019fa1ac0ef9ull},
+// western keyfree/kfsprite/E/cath_main02sp2.spd
+{16, 2048, 1024, "f1906500e626d847be692a41afc9e6ce6d6000f4", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// western keyfree/kfsprite/F/cath_main02sp2.spd
+{16, 2048, 1024, "8602629d876755b55ac7c4d308cb3af255d340b6", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// western keyfree/kfsprite/G/cath_main02sp2.spd
+{16, 2048, 1024, "ed383f6c242c36f10ad50a1eb1e3a1ad4f7be51f", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// western keyfree/kfsprite/I/cath_main02sp2.spd
+{16, 2048, 1024, "b935a4bfe110f91dd8750bf7608d3d944ac8820d", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// western keyfree/kfsprite/S/cath_main02sp2.spd
+{16, 2048, 1024, "84b0b82333deafeef64d32e9316e96e62e80e7b1", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// japanese keyfree/kfsprite/cath_main02sp2.spd
+{16, 2048, 1024, "419b1c096d3f5c2e2f937b00d58787e6d4ef1e18", {0,524288,1048576,1572864}, 0x1d2af0226609cc9cull},
+// asian keyfree/kfsprite/C/cath_main02sp2.spd
+{16, 2048, 1024, "500419af2c60b0debbe444331abfc33689b9f5ef", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// asian keyfree/kfsprite/K/cath_main02sp2.spd
+{16, 2048, 1024, "cbb449a178e9ad22879014dfa728f0ab52f15e24", {0,524288,1048576,1572864}, 0x52455b04d444589full},
+// japanese cellphone/cellphone.APK -> cellphone/catherine_keitai01sp2.spd
+{11, 1024, 1024, "6e654b8a364c06629f5df40ea46f5430ece75fca", {848,262992,525136,787280}, 0xa4291d8ae900b6cfull},
+// asian cellphone/C_cellphone.APK -> cellphone/catherine_keitai01sp2.spd
+{11, 1024, 1024, "5b8d171d7af5602570bda8dee60522d36e3c1778", {848,262992,525136,787280}, 0xcee8ef8cab54305full},
+// asian cellphone/K_cellphone.APK -> cellphone/catherine_keitai01sp2.spd
+{11, 1024, 1024, "6e9681349cc37212d4729113e9bc9139192751d3", {848,262992,525136,787280}, 0xaf2afd8d40717e8bull},
+
+// Rapunzel native menu badges and cabinet help, including regional artwork.
+// western puzzle/panel/E/RAPUNZEL_01sp2.spd
+{17,2048,1024,"ab5fe83c3867101f73b9daccbbbf3e0a22d38a67",{0,524288,1048576,1572864},0x029b3babe0913a40ull},
+// western puzzle/panel/E/RAPUNZEL_bg_ps3sp2.spd
+{18,2048,2048,"53a510cdb6f64ddb9fb891a66797234359c50755",{0,1048576,2097152,3145728},0xb8abcc80809320efull},
+
+// Ideal Voice face-button prompts (all installed regions).
+// data/Base.cpk config/E_voice_01.spd
+{19,2048,1024,"dd82f9682dbf41a60c13e82b8ac0aa7da632f72e",{0,524288,1048576,1572864},0xab0e164cac7376d3ull},
+// data/Base.cpk config/F_voice_01.spd
+{19,2048,1024,"1b07fa6447aa17c0745685fe49619974bf6fb25f",{0,524288,1048576,1572864},0xab0e164cac7376d3ull},
+// data/Base.cpk config/G_voice_01.spd
+{19,2048,1024,"c7804a35796a0f449c6e53f06fe180e047f8d390",{0,524288,1048576,1572864},0xab0e164cac7376d3ull},
+// data/Base.cpk config/I_voice_01.spd
+{19,2048,1024,"1f806c19b71ca05a280664024766b8a1002e531b",{0,524288,1048576,1572864},0xab0e164cac7376d3ull},
+// data/Base.cpk config/S_voice_01.spd
+{19,2048,1024,"42ecc871808df37e0a305b403aa4885e7121e882",{0,524288,1048576,1572864},0xab0e164cac7376d3ull},
+// japanese/Base.cpk config/voice_01.spd
+{19,2048,1024,"54fe5dce325164e3a9b524e04267ac6feedf323a",{0,524288,1048576,1572864},0xe9ff5ad85ecb6ab3ull},
+// asian/Base.cpk config/voice_01.spd
+{19,2048,1024,"54fe5dce325164e3a9b524e04267ac6feedf323a",{0,524288,1048576,1572864},0xe9ff5ad85ecb6ab3ull},

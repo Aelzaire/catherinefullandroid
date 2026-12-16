@@ -6,26 +6,37 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your extracted North American or European Switch game (0100BF00112C0000), including update 1.0.1 if merged.",
+      "label": "Catherine Full Body base game NSP or XCI (Western, Japanese, or Chinese/Korean)",
+      "role": "game",
       "formats": [
         {
-          "type": "folder"
+          "type": "file",
+          "extensions": [
+            "nsp",
+            "xci"
+          ]
         }
-      ],
-      "check": {
-        "file": "romfs/data/Base.cpk"
-      }
+      ]
     },
     {
       "id": "update",
       "role": "update",
       "optional": true,
-      "label": "Extracted update 1.0.1 folder (only needed if not merged with the game).",
+      "label": "Optional Western 1.01 or 1.01a update NSP (ignored for other regions)",
       "formats": [
         {
-          "type": "folder"
+          "type": "file",
+          "extensions": [
+            "nsp"
+          ]
         }
       ]
+    },
+    {
+      "id": "keys",
+      "label": "Your console's game keys (.keys)",
+      "role": "key",
+      "shared": "switch.prod-keys"
     }
   ],
   "start": {
@@ -42,9 +53,19 @@
     "args": [
       "--prepare",
       "--game={input:game}",
+      "--keys={input:keys}",
       "--update={input:update}"
     ],
-    "label": "Check your game files, build assets and prepare Vulkan shaders",
+    "options": [
+      {
+        "id": "russian",
+        "label": "Download Russian translation (133 MB)",
+        "note": "Optional for all regions. Catherine downloads and verifies Russian.pak from GitHub.",
+        "default": false,
+        "args": ["--download-russian"]
+      }
+    ],
+    "label": "Build assets.pak directly from your game and prepare shaders",
     "done": [
       "{data}/assets.pak"
     ]
@@ -81,7 +102,7 @@
     ]
   },
   "exit_codes": {
-    "1": "Asset setup failed. Check the setup log and supply your extracted game and update 1.0.1.",
+    "1": "Asset setup failed. Check the setup log, your NSP/XCI and supplied keys. The Western update is optional.",
     "2": "Setup was cancelled, a launch option was invalid, or required game files could not be opened."
   },
   "settings": [
@@ -104,7 +125,7 @@
         }
       ],
       "defaults": {
-        "Catherine/Fullscreen": "0"
+        "Catherine/Fullscreen": "1"
       }
     },
     {
@@ -116,6 +137,12 @@
           "label": "30 FPS",
           "set": {
             "Catherine/Fps": "30"
+          }
+        },
+        {
+          "label": "40 FPS",
+          "set": {
+            "Catherine/Fps": "40"
           }
         },
         {
@@ -152,7 +179,7 @@
       "defaults": {
         "Catherine/Fps": "60"
       },
-      "help": "Higher frame rates use the port’s timing fixes and interpolation; 30 FPS retains the original rate."
+      "help": "Higher frame rates use the portâ€™s timing fixes and interpolation; 30 FPS retains the original rate."
     },
     {
       "id": "window_size",
@@ -253,6 +280,12 @@
           }
         },
         {
+          "label": "SMAA",
+          "set": {
+            "Catherine/AntiAliasing": "3"
+          }
+        },
+        {
           "label": "MSAA 2x",
           "set": {
             "Catherine/AntiAliasing": "2"
@@ -268,6 +301,12 @@
           "label": "MSAA 8x",
           "set": {
             "Catherine/AntiAliasing": "8"
+          }
+        },
+        {
+          "label": "MSAA 8x + SMAA",
+          "set": {
+            "Catherine/AntiAliasing": "16"
           }
         }
       ],

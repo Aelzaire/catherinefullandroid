@@ -8,9 +8,10 @@ static class EntryPoint
     static int Main(string[] args)
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-        string? requestedPack = null;
+        string? requestedPack = null, updateVersion=null, updateRoot=null;
+        string? containerGame=null,containerUpdate=null,keys=null;
         var sources = new List<string>();
-        bool headless = false, scanOnly = false, nativeProgress = false, launcher = false, packed = false;
+        bool downloadRussian = false, headless = false, scanOnly = false, nativeProgress = false, launcher = false, packed = false;
         LinuxSetupDialogs? dialogs = null;
         using var cancellation = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
@@ -28,12 +29,21 @@ static class EntryPoint
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
+                    case "--update-root" when i+1<args.Length: updateRoot=Path.GetFullPath(args[++i]);break;
+                    case "--update-version" when i+1<args.Length: updateVersion=args[++i];break;
                     case "--root" when i + 1 < args.Length:
                         root = Path.GetFullPath(args[++i]); break;
                     case "--pack" when i + 1 < args.Length:
                         requestedPack = Path.GetFullPath(args[++i]); break;
                     case "--scan" when i + 1 < args.Length:
                         sources.Add(Path.GetFullPath(args[++i])); break;
+                    case "--container-game" when i + 1 < args.Length:
+                        containerGame=Path.GetFullPath(args[++i]);break;
+                    case "--container-update" when i + 1 < args.Length:
+                        containerUpdate=Path.GetFullPath(args[++i]);break;
+                    case "--keys" when i + 1 < args.Length:
+                        keys=Path.GetFullPath(args[++i]);break;
+                    case "--download-russian": downloadRussian=true;break;
                     case "--launcher-progress":
                         launcher = true; break;
                     case "--packed":
@@ -48,10 +58,44 @@ static class EntryPoint
                         throw new ArgumentException("Usage: CatherineAssetSetup [--root DIR] [--pack FILE] [--scan DIR]... [--headless] [--scan-only]");
                 }
 
+            updateRoot ??= root;
             var pack = requestedPack ?? Path.Combine(root, "assets.pak");
-            using var setupLock = new FileStream(pack + ".setup-lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             dialogs = new LinuxSetupDialogs(root, headless, nativeProgress, cancellation);
+            if(updateVersion!=null&&!headless&&!nativeProgress){
+                using var updater=new GameUpdater(updateRoot,Path.Combine(updateRoot,"catherine"),dialogs.Report,cancellation.Token);
+                bool available=false;
+                try{available=updater.Check(updateVersion);}catch(Exception e)when(e is not OperationCanceledException){Console.Error.WriteLine("Update check skipped: "+e.Message);}
+                string decision=available?dialogs.ConfirmUpdate(updater):"";
+                if(decision=="skip-version")updater.SkipVersion();
+                if(decision=="yes"){
+                    try{updater.DownloadAndApply(false);return 4;}
+                    catch(Exception e)when(e is not OperationCanceledException){dialogs.Error("The update could not be installed. Your existing game is retained.\n"+e.Message);}
+                }
+            }
             InstallResource(Path.Combine(root, "assets-required.json"), "Catherine.AssetSetup.Manifest");
+            InstallResource(Path.Combine(root, "assets-required-jpn.json"), "Catherine.AssetSetup.JapaneseManifest");
+            InstallResource(Path.Combine(root, "assets-required-asian.json"), "Catherine.AssetSetup.AsianManifest");
+            InstallResource(Path.Combine(root, "assets-required-russian.json"), "Catherine.AssetSetup.RussianManifest");
+            InstallResource(Path.Combine(root, "assets-profiles.json"), "Catherine.AssetSetup.Profiles");
+            if(nativeProgress&&!headless)return new DesktopSetup(root,pack,dialogs,cancellation).Run(updateVersion,updateRoot);
+            AssetManifest? detected = File.Exists(pack)?AssetManifest.Load(AssetProfiles.ManifestPath(root,pack)):containerGame==null?AssetProfiles.DetectSources(root,sources,cancellation.Token):null;
+            if(detected?.Locale=="ru"&&pack==Path.Combine(root,"assets.pak"))pack=Path.Combine(root,"assets-russian.pak");
+            if (detected is not null && File.Exists(pack))
+            {
+                var existing = AssetManifest.Load(AssetProfiles.ManifestPath(root, pack));
+                if (existing.Locale != detected.Locale)
+                {
+                    if (pack != Path.Combine(root, "assets.pak"))
+                        throw new InvalidDataException("These source files belong to another game version. Use --prepare to build it separately, or launch its --profile.");
+                    string selected = Path.Combine(root, AssetProfiles.Folder(detected.Locale));
+                    Directory.CreateDirectory(selected);
+                    foreach (string resource in AssetProfiles.Manifests.Append("assets-profiles.json"))
+                        File.Copy(Path.Combine(root, resource), Path.Combine(selected, resource), true);
+                    root = selected;
+                    pack = Path.Combine(root, AssetProfiles.Package(detected.Locale));
+                }
+            }
+            using var setupLock = new FileStream(pack + ".setup-lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             string lastStage = "";
             long lastUpdate = 0;
             void Report(ProgressState progress)
@@ -60,16 +104,30 @@ static class EntryPoint
                 if (progress.Stage == lastStage && now - lastUpdate < 500 && progress.Fraction < 1) return;
                 lastStage = progress.Stage;
                 lastUpdate = now;
-                if (launcher) LauncherProgress.Report(progress);
+                if (launcher) {
+                    var state = containerGame!=null?LauncherProgress.ContainerState(progress):progress;
+                    LauncherProgress.Report(downloadRussian ? state with { Fraction=.05+.95*state.Fraction } : state);
+                }
                 else dialogs.Report(progress);
             }
             void Log(string text)
             {
                 File.AppendAllText(Path.Combine(root, "assets-setup.log"), $"{DateTime.UtcNow:O} {text}\n");
                 Console.Error.WriteLine(text);
+                dialogs.Notice(text);
             }
 
-            new Installer(root, pack, headless, Report, dialogs.Select, Log, cancellation.Token, packed).Run(sources, scanOnly);
+            if(downloadRussian && launcher && !scanOnly) RussianDownload.Install(root,p=>LauncherProgress.Report(p with { Fraction=.05*p.Fraction }),cancellation.Token);
+            if(File.Exists(pack)&&!scanOnly)
+                new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,detected).EnsureShaders();
+            else if(containerGame!=null)
+            {
+                using var container=new ContainerSource(root,keys??"");
+                container.ScanGame(containerGame,cancellation.Token);
+                if(!string.IsNullOrEmpty(containerUpdate))container.ScanUpdate(containerUpdate,cancellation.Token);
+                new Installer(root,pack,true,Report,_=>null,Log,cancellation.Token,true,container.Profile).RunContainer(container);
+            }
+            else new Installer(root, pack, headless, Report, dialogs.Select, Log, cancellation.Token, packed, detected?.SourceComplete==true||detected?.Locale=="ru"?detected:null).Run(sources, scanOnly);
             if (launcher) Console.WriteLine("progress 1 Assets ready");
             return 0;
         }
@@ -111,6 +169,8 @@ sealed class LinuxSetupDialogs
     readonly string icon;
     readonly CancellationTokenSource cancellation;
     readonly bool nativeProgress;
+    readonly int[] selections = new int[2];
+    string? scanError;
 
     public LinuxSetupDialogs(string root, bool headless, bool nativeProgress, CancellationTokenSource cancellation)
     {
@@ -160,27 +220,68 @@ sealed class LinuxSetupDialogs
         catch (Win32Exception) { return (-1, ""); }
     }
 
+    public string? PickDirectory()=>Pick("Select your extracted game files",true);
+    public string? PickFile(string title)=>Pick(title,false);
+    string? Pick(string title,bool directory)
+    {
+        if(picker==null)throw new IOException("Install kdialog or zenity to select files.");
+        var result=kde?Run(picker,"--icon",icon,"--title",title,directory?"--getexistingdirectory":"--getopenfilename",Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)):
+            directory?Run(picker,"--file-selection","--directory","--title="+title):Run(picker,"--file-selection","--title="+title);
+        return result.Status==0&&result.Output.Length>0?result.Output:null;
+    }
+
     public string? Select(bool update)
     {
-        string title = update ? "Select the extracted 1.0.1 update" : "Select the extracted Switch game files";
-        if (picker == null)
+        string title = update ? "Select the extracted 1.0.1 or 1.0.1a update" : "Select the extracted Switch game files";
+        while (true)
         {
-            if (Console.IsInputRedirected)
-                throw new InvalidOperationException("Install kdialog or zenity, or run the asset installer from a terminal with --scan DIR.");
-            Console.Error.WriteLine(title + " (empty to cancel):");
-            return Console.ReadLine() is { Length: > 0 } path ? path : null;
+            if (nativeProgress)
+            {
+                string prompt = update
+                    ? "Select your extracted update files, please prepare your game and update files together or it may fail."
+                    : "Select your extracted game files. The game version is detected automatically.";
+                string detail = scanError ?? (selections[update ? 1 : 0] > 0
+                    ? "Some required files are still missing. Open another folder to continue." : "");
+                Console.Out.WriteLine($"Q\t0\t{Clean(prompt)}\t{Clean(detail)}");
+                Console.Out.Flush();
+                // The native setup window owns the Select Folder button. Do not
+                // open a picker until the user explicitly presses it.
+                string? command = Console.In.ReadLineAsync(cancellation.Token).AsTask()
+                    .WaitAsync(cancellation.Token).GetAwaiter().GetResult();
+                if (command != "select") return null;
+            }
+            if (picker == null)
+            {
+                if (Console.IsInputRedirected)
+                    throw new InvalidOperationException("Install kdialog or zenity, or run the asset installer from a terminal with --scan DIR.");
+                Console.Error.WriteLine(title + " (empty to cancel):");
+                return Console.ReadLine() is { Length: > 0 } path ? path : null;
+            }
+            var result = kde
+                ? Run(picker, "--icon", icon, "--title", title, "--getexistingdirectory", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+                : Run(picker, "--file-selection", "--directory", "--title=" + title);
+            if (result.Status == 0 && result.Output.Length != 0)
+            {
+                selections[update ? 1 : 0]++;
+                scanError = null;
+                return result.Output;
+            }
+            // Cancelling the picker returns to setup, just as on Windows.
+            if (!nativeProgress) return null;
+            cancellation.Token.ThrowIfCancellationRequested();
         }
-        Send(-1, update ? "Update files required" : "Game files required", title);
-        var result = kde
-            ? Run(picker, "--icon", icon, "--title", title, "--getexistingdirectory", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
-            : Run(picker, "--file-selection", "--directory", "--title=" + title);
-        return result.Status == 0 && result.Output.Length != 0 ? result.Output : null;
     }
+
+    public void Notice(string text)
+    {
+        if (text.StartsWith("Could not scan the selected folder.", StringComparison.Ordinal)) scanError = text;
+    }
+
+    static string Clean(string value) => value.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
 
     void Send(int percent, string stage, string detail)
     {
         if (!nativeProgress) return;
-        static string Clean(string value) => value.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
         Console.Out.WriteLine($"P\t{percent}\t{Clean(stage)}\t{Clean(detail)}");
         Console.Out.Flush();
     }
@@ -191,6 +292,17 @@ sealed class LinuxSetupDialogs
         Send((int)(progress.Fraction * 100), progress.Stage, progress.Detail);
     }
 
+    public string ConfirmUpdate(GameUpdater updater){
+        string prompt=$"Update to {updater.Version}? Skip hides this version until the next release.";
+        string text=System.Security.SecurityElement.Escape(prompt+"\n\n"+updater.Notes);
+        if(kde){
+            var answer=Run("kdialog","--title","Catherine update","--menu",text,"yes","Yes","skip-version","Skip");
+            return answer.Status==0?answer.Output:"";
+        }
+        if(picker==null)return "";
+        var result=Run(picker,"--question","--title=Catherine update","--width=600","--ok-label=Yes","--cancel-label=Close","--extra-button=Skip","--text="+text);
+        return result.Output=="Skip"?"skip-version":result.Status==0?"yes":"";
+    }
     public bool Error(string message)
     {
         if (kde)

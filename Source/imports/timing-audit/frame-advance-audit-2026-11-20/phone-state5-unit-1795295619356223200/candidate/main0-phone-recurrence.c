@@ -3,9 +3,13 @@
 #include "cpu.h"
 #include "simd.h"
 #include "phone_timing.h"
+#include "C:/catherine/recomp/Source/native-motion/native_ui_slide.h"
+#include "C:/catherine/recomp/Source/native-motion/native_save_tween.h"
 #include "phone_mail_tween.h"
+#include "regional_phone_mail.h"
 #include "phone_save_mouse_pc.h"
 #include "save_dialog_mouse_pc.h"
+#include "phone_mouse_pc.h"
 
 void f_7000000210(Cpu *c);
 void f_7000000220(Cpu *c);
@@ -712,6 +716,8 @@ void f_7000000260(Cpu *c) {
 
 void f_7000000280(Cpu *c) {
     FN_ENTER(0x7000000280ull);
+    const int native_save_clock=catherine_native_save_clock(c->x[0]);
+    const int native_save_frozen=native_save_clock&&catherine_native_save_frozen();
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x19 = c->x[19], x20 = c->x[20], x30 = c->x[30], sp_ = c->sp;
     { uint64_t ea = sp_ - 32; ST64(ea, x20); ST64(ea + 8, x19); sp_ = ea; }
@@ -720,12 +726,21 @@ void f_7000000280(Cpu *c) {
     { uint64_t ea = x0 + 0x0ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     { uint64_t ea = x8 + 0x18ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     x19 = (uint64_t)(0ull | x0);
+    if(native_save_clock&&(native_save_frozen||(!catherine_native_save_tick(x19)&&
+       (!LD32(x19+8)||LD8(x19+0x12)!=0xffu||LD8(x19+0x13)!=0xffu)))){
+        x0=1;c->x[19]=x19;c->sp=sp_;goto L_native_save_post;
+    }
+    if(native_save_clock&&!LD32(x19+8))
+        catherine_native_save_tween_reset(x19+(LD64(x19)==0x7000ae4e30ull?0xb44ull:0x50ull));
     c->pc = x8; x30 = 0x700000029cull; c->x[8] = x8; c->x[19] = x19; c->x[30] = x30; c->sp = sp_; rt_dispatch(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
+L_native_save_post:;
     { uint64_t ea = x19 + 0x0ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     { uint64_t ea = x8 + 0x20ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     x20 = (uint32_t)(0u | (uint32_t)x0);
     x0 = (uint64_t)(0ull | x19);
     c->pc = x8; x30 = 0x70000002b0ull; c->x[0] = x0; c->x[8] = x8; c->x[20] = x20; c->x[30] = x30; rt_dispatch(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
+    /* Save visuals run each render; their FSM still commits at authored ticks. */
+    if(native_save_clock&&(native_save_frozen||!catherine_native_save_tick(x19)))goto L_7000000360;
     { uint64_t ea = x19 + 0xcull; uint64_t v = LD32(ea); x8 = (uint64_t)(v); }
     c->x[9] = (uint32_t)(0u | 0xfffeull);
     (void)(fsub32(&F, (uint32_t)x8, (uint32_t)((uint32_t)c->x[9])));
@@ -746,6 +761,7 @@ L_70000002d8:;
     { uint64_t ea = x19 + 0x10ull; ST8(ea, (uint32_t)x8); }
     x8 = (uint32_t)(0u | 0xff00ull);
     { uint64_t ea = x19 + 17; ST16(ea, (uint32_t)x8); }
+    catherine_native_save_enter(x19);
     goto L_700000031c;
 L_7000000300:;
     x30 = 0x7000000304ull; c->x[8] = x8; c->x[30] = x30; f_700009c1a0(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
@@ -807,6 +823,8 @@ void f_7000000380(Cpu *c) {
 
 void f_7000000390(Cpu *c) {
     FN_ENTER(0x7000000390ull);
+    if(catherine_native_save_clock(c->x[0])&&
+       (catherine_native_save_frozen()||!catherine_native_save_tick(c->x[0])))return;
     const uint64_t phone_state5_entry_lr=c->x[30];
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x9 = c->x[9], x19 = c->x[19], x30 = c->x[30], sp_ = c->sp;
@@ -838,6 +856,7 @@ L_70000003c8:;
     { uint64_t ea = x19 + 0x10ull; ST8(ea, (uint32_t)x8); }
     { uint64_t ea = x19 + 0x12ull; ST8(ea, (uint32_t)x9); }
     { uint64_t ea = x19 + 0x8ull; ST32(ea, 0u); }
+    catherine_native_save_enter(x19);
     { uint64_t ea = sp_ + 16; uint64_t a = LD64(ea), b = LD64(ea + 8); c->x[29] = (uint64_t)(a); x30 = (uint64_t)(b); }
     { uint64_t ea = sp_; uint64_t v = LD64(ea); sp_ = sp_ + 32; x19 = (uint64_t)(v); }
     c->x[8] = x8; c->x[9] = x9; c->x[19] = x19; c->x[30] = x30; c->sp = sp_; return;
@@ -4723,7 +4742,9 @@ void f_7000003800(Cpu *c) {
     c->x[1] = (uint64_t)(c->x[1] + 0x728ull);
     c->x[2] = (uint32_t)(0x81ull);
     x19 = (uint64_t)(0ull | c->x[0]);
+    const int regional_mail = catherine_regional_phone_mail((void*)(uintptr_t)x21, (const void*)(uintptr_t)x19, LD32(sp_ + 0xc));
     c->x[30] = 0x7000003848ull; c->x[19] = x19; f_70002ab990(c); x8 = c->x[8];
+    if (regional_mail) goto L_7000003890;
     { uint64_t ea = x19 + 0x0ull; uint64_t v = LD32(ea); x8 = (uint64_t)(v); }
     if ((uint32_t)x8 == 0) { goto L_7000003890; }
     c->x[23] = (uint64_t)(0ull | 0ull);
@@ -11370,6 +11391,7 @@ void f_70000093e0(Cpu *c) {
 
 void f_70000093f0(Cpu *c) {
     FN_ENTER(0x70000093f0ull);
+    const unsigned native_slide=catherine_high_refresh_active()&&!(LD8(0x7000d06360ull)&1u)&&catherine_native_presentation_enabled();
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x19 = c->x[19], x20 = c->x[20], x30 = c->x[30], sp_ = c->sp;
     { uint64_t ea = sp_ - 48; ST64(ea, c->x[22]); ST64(ea + 8, c->x[21]); sp_ = ea; }
@@ -11471,7 +11493,11 @@ L_7000009544:;
     { uint64_t ea = x8 + 0x60ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     { uint64_t ea = x8 + 0x37ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
     if ((uint32_t)x8 != 0) { goto L_70000095f0; }
-    /* Resource polling/input above remains per-render; only the coupled slide advances here. */
+    // Poll resources every render; advance the live acceleration response.
+    if(native_slide&&catherine_native_ui_slide_step(x19,LD32(0x7000719f68ull),LD32(0x70031cc1e8ull))){
+        c->v[0]=LD32(x19+0x430ull);x8=0x7000719000ull;
+    }else{
+
     if (!(!catherine_high_refresh_active() || (LD8(0x7000d06360ull) & 1u) || catherine_timing_tick())) { goto L_70000095f0; }
     { uint64_t ea = x19 + 0x434ull; c->v[0] = LD32(ea); }
     c->v[1] = 0x40400000ull;
@@ -11480,9 +11506,11 @@ L_7000009544:;
     x8 = (uint64_t)(0x7000719000ull);
     { uint64_t ea = x19 + 0x434ull; ST32(ea, VS32(0)); }
     fp_op_s(c, FOP_SUB, 0, 1, 0);
+    }
     { uint64_t ea = x8 + 0xf68ull; c->v[1] = LD32(ea); }
     F.nz = cmp_s(c, VSF32(0), VSF32(1));
     { uint64_t ea = x19 + 0x430ull; ST32(ea, VS32(0)); }
+    if(native_slide&&!catherine_timing_tick()){goto L_70000095f0;}
     if (fc_nz(&F, CC_HI)) { goto L_70000095f0; }
     { uint64_t ea = x19 + 0x418ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     { uint64_t ea = x19 + 0x428ull; uint64_t v = LD64(ea); c->x[9] = (uint64_t)(v); }
@@ -11500,7 +11528,11 @@ L_70000095ac:;
     { uint64_t ea = x8 + 0x60ull; uint64_t v = LD64(ea); x8 = (uint64_t)(v); }
     { uint64_t ea = x8 + 0x37ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
     if ((uint32_t)x8 != 0) { goto L_70000095f0; }
-    /* Resource polling/input above remains per-render; only the coupled slide advances here. */
+    // Poll resources every render; advance the live acceleration response.
+    if(native_slide&&catherine_native_ui_slide_step(x19,LD32(0x700071989cull),LD32(0x70031cc1e8ull))){
+        c->v[0]=LD32(x19+0x430ull);x8=0x7000719000ull;
+    }else{
+
     if (!(!catherine_high_refresh_active() || (LD8(0x7000d06360ull) & 1u) || catherine_timing_tick())) { goto L_70000095f0; }
     { uint64_t ea = x19 + 0x434ull; c->v[0] = LD32(ea); }
     c->v[1] = 0x40400000ull;
@@ -11509,9 +11541,11 @@ L_70000095ac:;
     x8 = (uint64_t)(0x7000719000ull);
     { uint64_t ea = x19 + 0x434ull; ST32(ea, VS32(0)); }
     fp_op_s(c, FOP_ADD, 0, 0, 1);
+    }
     { uint64_t ea = x8 + 0x89cull; c->v[1] = LD32(ea); }
     F.nz = cmp_s(c, VSF32(0), VSF32(1));
     { uint64_t ea = x19 + 0x430ull; ST32(ea, VS32(0)); }
+    if(native_slide&&!catherine_timing_tick()){goto L_70000095f0;}
     if (fc_nz(&F, CC_GE)) { goto L_7000009600; }
 L_70000095f0:;
     { uint64_t ea = sp_ + 32; uint64_t a = LD64(ea), b = LD64(ea + 8); c->x[29] = (uint64_t)(a); x30 = (uint64_t)(b); }
@@ -12461,7 +12495,13 @@ L_700000a1f8:;
     c->x[0] = x0; c->x[8] = x8; c->x[9] = x9; rt_udf(c, 0x700000a22cull);
 }
 
+static void catherine_phone_footer_draw_native(Cpu *c);
 void f_700000a230(Cpu *c) {
+    const int index=catherine_phone_mouse_footer_index(c->x[0]);
+    if(index>=0)catherine_phone_mouse_footer_layout(c,index);
+    catherine_phone_footer_draw_native(c);
+}
+static void catherine_phone_footer_draw_native(Cpu *c) {
     FN_ENTER(0x700000a230ull);
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x19 = c->x[19], x20 = c->x[20], x30 = c->x[30], sp_ = c->sp;
@@ -12530,6 +12570,10 @@ void f_700000a230(Cpu *c) {
     c->x[5] = (uint32_t)(0u | 0xffull);
     x0 = (uint64_t)(0ull | x19);
     x30 = 0x700000a334ull; c->x[0] = x0; c->x[8] = x8; c->x[30] = x30; f_7000000580(c); x0 = c->x[0]; x8 = c->x[8]; x30 = c->x[30];
+    // Replace the button face before the native prompt and label are drawn.
+    { const int index=catherine_phone_mouse_footer_index(x19);
+      if(index>=0)catherine_phone_mouse_footer_mark(c,(unsigned)index); }
+
     { uint64_t ea = x19 + 0x15ull; uint64_t v = LD8(ea); x8 = (uint64_t)(v); }
     (void)(fsub32(&F, (uint32_t)x8, 0xcull));
     if (fc_sub32(&F, CC_NE)) { goto L_700000a350; }
@@ -14232,6 +14276,10 @@ L_700000ba28:;
 
 void f_700000ba40(Cpu *c) {
     FN_ENTER(0x700000ba40ull);
+    uint64_t native_save_result;
+    if(catherine_native_save_tween(c->x[0],c->x[30],&native_save_result)){
+        c->x[0]=native_save_result;return;
+    }
     if (!catherine_phone_mail_panel_tick(c->x[30])) {
         c->x[0] = 1;
         return;
@@ -20534,6 +20582,7 @@ L_7000011098:;
 }
 
 void f_7000011160(Cpu *c) {
+    catherine_phone_mouse_send_layout(c);
     FN_ENTER(0x7000011160ull);
     Flags F = {0};
     uint64_t x0 = c->x[0], x1 = c->x[1], x8 = c->x[8], x19 = c->x[19], x30 = c->x[30], sp_ = c->sp;
@@ -21192,6 +21241,7 @@ L_7000011a54:;
 }
 
 void f_7000011a70(Cpu *c) {
+    catherine_phone_mouse_reply_layout(c);
     FN_ENTER(0x7000011a70ull);
     Flags F = {0};
     uint64_t x1 = c->x[1], x8 = c->x[8], x19 = c->x[19], x20 = c->x[20], x21 = c->x[21], sp_ = c->sp;
@@ -35383,6 +35433,15 @@ L_700001e244:;
 
 void f_700001e250(Cpu *c) {
     FN_ENTER(0x700001e250ull);
+    /* Natural Save cards update here directly, then draw tails into f390. */
+    if(catherine_native_save_clock(c->x[0])&&
+       (catherine_native_save_frozen()||(!catherine_native_save_tick(c->x[0])&&
+        (!LD32(c->x[0]+8)||LD8(c->x[0]+0x12)!=0xffu||LD8(c->x[0]+0x13)!=0xffu||
+         (LD8(c->x[0]+0x10)==1u&&LD8(c->x[0]+0x11)==1u))))){
+        c->x[0]=1;return;
+    }
+    if(catherine_native_save_clock(c->x[0])&&!LD32(c->x[0]+8))
+        catherine_native_save_tween_reset(c->x[0]+0x50ull);
     Flags F = {0};
     uint64_t x0 = c->x[0], x1 = c->x[1], x8 = c->x[8], x9 = c->x[9];
     { uint64_t ea = x0 + 0x21ull; uint64_t v = LD8(ea); x9 = (uint64_t)(v); }
@@ -46564,6 +46623,7 @@ void f_70000275f0(Cpu *c) {
 }
 
 void f_70000277b0(Cpu *c) {
+    catherine_phone_mouse_close(c->x[0]);
     FN_ENTER(0x70000277b0ull);
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x9 = c->x[9], x19 = c->x[19], x30 = c->x[30], sp_ = c->sp;
@@ -46710,7 +46770,13 @@ void f_7000027990(Cpu *c) {
     c->x[0] = x0; c->x[19] = x19; c->x[29] = x29; c->x[30] = x30; c->sp = sp_; rt_udf(c, 0x70000279bcull);
 }
 
+static void catherine_phone_update_native(Cpu *c);
 void f_70000279c0(Cpu *c) {
+    const CatherinePhoneMouseFrame pointer=catherine_phone_mouse_begin(c,c->x[0]);
+    catherine_phone_update_native(c);
+    catherine_phone_mouse_end(&pointer);
+}
+static void catherine_phone_update_native(Cpu *c) {
     FN_ENTER(0x70000279c0ull);
     Flags F = {0};
     int phone_authored_clock=0, phone_hold=0;

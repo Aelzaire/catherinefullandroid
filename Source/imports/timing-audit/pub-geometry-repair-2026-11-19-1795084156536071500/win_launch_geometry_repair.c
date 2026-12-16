@@ -8,6 +8,7 @@
 #include "asset_pak.h"
 #include "asset_setup.h"
 #include "dev-start/generated/include/dev_loader_native.h"
+#include "../../../platform/error_log.h"
 
 int main(void);
 int catherine_dev_save_isolate_startup(void);
@@ -42,36 +43,57 @@ static int startup_error(const wchar_t *message, BOOL show_dialog) {
     return 2;
 }
 
-static int prepare_only;
-static wchar_t game_path[32768], update_path[32768];
+// Prefer the installed package itself; compressed file size is not an identity.
+static int find_auto_asset_pack(const wchar_t* base,wchar_t* result,DWORD capacity) {
+    const wchar_t* names[]={L"assets.pak",L"assets-jpn.pak",L"assets-asian.pak",L"assets-russian.pak"};
+    for(unsigned i=0;i<ARRAYSIZE(names);++i){if(swprintf_s(result,capacity,L"%ls\\%ls",base,names[i])<0)return 0;DWORD flags=GetFileAttributesW(result);if(flags!=INVALID_FILE_ATTRIBUTES&&!(flags&FILE_ATTRIBUTE_DIRECTORY))return 1;}
+    *result=0;return 0;
+}
+
+static int prepare_only, explicit_pack;
+static int japanese_profile, asian_profile, russian_profile, profile_selected;
+static wchar_t game_path[32768], update_path[32768], keys_path[32768];
 
 static const wchar_t *read_launch_arguments(wchar_t *path, DWORD capacity) {
     int argc = 0;
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return L"Could not read the launch arguments.";
+    _wputenv_s(L"CATHERINE_INSTALL_RUSSIAN", L"");
     for (int i = 1; i < argc; ++i) if (!wcscmp(argv[i], L"--prepare")) prepare_only = 1;
     const wchar_t *error = NULL;
     uint32_t target = 0;
     BOOL startup_menu = FALSE;
     for (int index = 1; index < argc; ++index) {
+        if (!wcscmp(argv[index], L"--download-russian") && prepare_only) {
+            _wputenv_s(L"CATHERINE_INSTALL_RUSSIAN", L"1");
+            continue;
+        }
         if (wcscmp(argv[index], L"--prepare") == 0) { prepare_only = 1; continue; }
+        if (!wcscmp(argv[index], L"--profile")) {
+            if(profile_selected || ++index>=argc || (wcscmp(argv[index],L"western") && wcscmp(argv[index],L"japanese") && wcscmp(argv[index],L"asian") && wcscmp(argv[index],L"russian"))) {error=L"Use --profile western, --profile japanese --profile asian or --profile russian.";break;}
+            profile_selected=1;japanese_profile=!wcscmp(argv[index],L"japanese");asian_profile=!wcscmp(argv[index],L"asian");russian_profile=!wcscmp(argv[index],L"russian");continue;
+        }
         wchar_t *source = NULL;
         const wchar_t *value = NULL;
         if (!wcsncmp(argv[index], L"--game=", 7)) { source = game_path; value = argv[index] + 7; }
         else if (!wcsncmp(argv[index], L"--update=", 9)) { source = update_path; value = argv[index] + 9; }
-        else if (!wcscmp(argv[index], L"--game") || !wcscmp(argv[index], L"--update")) {
-            source = !wcscmp(argv[index], L"--game") ? game_path : update_path;
+        else if (!wcsncmp(argv[index], L"--keys=", 7)) { source = keys_path; value = argv[index] + 7; }
+        else if (!wcscmp(argv[index], L"--game") || !wcscmp(argv[index], L"--update") || !wcscmp(argv[index], L"--keys")) {
+            source = !wcscmp(argv[index], L"--game") ? game_path : !wcscmp(argv[index], L"--update") ? update_path : keys_path;
             if (++index < argc) value = argv[index];
         }
         if (source) {
+            if(source==update_path && value && !*value)continue; // Optional launcher input.
             if (*source || !value || !*value || !wcsncmp(value, L"--", 2)) {
-                error = L"Use --game=FOLDER and optionally --update=FOLDER for your extracted Switch files."; break;
+                error = L"Use --game=FILE.nsp (or .xci), --keys=KEYS_FILE and optionally --update=FILE.nsp."; break;
             }
             DWORD count = GetFullPathNameW(value, 32768, source, NULL);
-            DWORD attributes = count && count < 32768 ? GetFileAttributesW(source) : INVALID_FILE_ATTRIBUTES;
-            if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                error = L"The supplied game or update folder does not exist or cannot be read."; break;
+            // Do not require original sources after assets.pak has been built.
+            // The converter validates file types and accessibility only if needed.
+            if(!count || count>=32768) {
+                error = L"Could not resolve the supplied installation file path."; break;
             }
+            if(source==keys_path && _wputenv_s(L"CATHERINE_INSTALL_KEYS",keys_path)){error=L"Could not pass the keys-file path to setup.";break;}
             continue;
         }
         if (wcscmp(argv[index], L"--dev-level") == 0) {
@@ -103,6 +125,7 @@ static const wchar_t *read_launch_arguments(wchar_t *path, DWORD capacity) {
             break;
         }
         // Resolve relative paths before the launcher changes the working directory.
+        explicit_pack=1;
         const DWORD length = GetFullPathNameW(argv[++index], capacity, path, NULL);
         if (!length || length >= capacity) {
             error = L"Could not resolve the path supplied to --assets-pak.";
@@ -111,7 +134,7 @@ static const wchar_t *read_launch_arguments(wchar_t *path, DWORD capacity) {
     }
     LocalFree(argv);
     if (error) return error;
-    if (prepare_only && (target || startup_menu || *path)) return L"--prepare cannot be combined with developer or shared-pack options.";
+    if (prepare_only && (target || startup_menu)) return L"--prepare cannot be combined with developer options.";
     if (target) {
         CatherineDevLoadRequest request = {0};
         request.version = CATHERINE_DEV_LOADER_VERSION;
@@ -126,6 +149,7 @@ static const wchar_t *read_launch_arguments(wchar_t *path, DWORD capacity) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, int show) {
+    catherine_error_init();
     (void)instance;
     (void)previous;
     (void)command_line;
@@ -141,18 +165,63 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
     if (!filename)
         return startup_error(L"Could not locate the Catherine executable.", !redirected);
     filename[1] = L'\0';
+
     wchar_t data[32768], manifest[32768];
     DWORD data_length = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", data, ARRAYSIZE(data));
+    if(data_length>=ARRAYSIZE(data))return startup_error(L"The game data path is too long.",FALSE);
+    // A direct launch of a launcher install must use its settings even during the update check.
+    if (!data_length && !*pack_path && wcslen(directory) + ARRAYSIZE(L"recompdata\\assets.pak") <= ARRAYSIZE(manifest)) {
+        wcscpy_s(manifest, ARRAYSIZE(manifest), directory);
+        wcscat_s(manifest, ARRAYSIZE(manifest), L"assets.pak");
+        DWORD flags = GetFileAttributesW(manifest);
+        if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_DIRECTORY)) {
+            wcscpy_s(manifest, ARRAYSIZE(manifest), directory);
+            wcscat_s(manifest, ARRAYSIZE(manifest), L"recompdata\\assets.pak");
+            flags = GetFileAttributesW(manifest);
+            if (flags != INVALID_FILE_ATTRIBUTES && !(flags & FILE_ATTRIBUTE_DIRECTORY)) {
+                *wcsrchr(manifest, L'\\') = 0;
+                wcscpy_s(data, ARRAYSIZE(data), manifest);
+                data_length = (DWORD)wcslen(data);
+                if (_wputenv_s(L"RECOMPLAUNCHER_DATA", data))
+                    return startup_error(L"Could not select the launcher data directory.", FALSE);
+            }
+        }
+    }
+    if (!prepare_only && !game_path[0] && !catherine_dev_loader_pending() && catherine_check_game_updates()) return 0;
+    if(!data_length && !profile_selected && !*pack_path){
+        wchar_t current[32768],found[32768];DWORD n=GetCurrentDirectoryW(ARRAYSIZE(current),current);
+        if(n&&n<ARRAYSIZE(current)&&find_auto_asset_pack(current,found,ARRAYSIZE(found))){wcscpy_s(data,ARRAYSIZE(data),current);data_length=n;}
+    }
+    wchar_t primary_pack[32768];WIN32_FILE_ATTRIBUTE_DATA primary_info;
+    unsigned long long primary_bytes=0;
+    if(swprintf_s(primary_pack,ARRAYSIZE(primary_pack),L"%ls\\assets.pak",data_length?data:directory)>=0&&GetFileAttributesExW(primary_pack,GetFileExInfoStandard,&primary_info))
+        primary_bytes=((unsigned long long)primary_info.nFileSizeHigh<<32)|primary_info.nFileSizeLow;
+    const int primary_profile=profile_selected&&primary_bytes?asset_pak_probe_profile(primary_pack,NULL):0;
+    const int requested_profile=japanese_profile?1:asian_profile?2:russian_profile?3:0;
+    const int separate_profile=profile_selected && requested_profile!=primary_profile;
+    if(separate_profile) {
+        wchar_t base[32768];
+        if(data_length>=ARRAYSIZE(data))return startup_error(L"The game data path is too long.",FALSE);
+        wcscpy_s(base,ARRAYSIZE(base),data_length?data:directory);
+        if(swprintf_s(data,ARRAYSIZE(data),L"%ls\\%ls",base,japanese_profile?L"Japanese":asian_profile?L"Asian":russian_profile?L"Russian":L"Western")<0 ||
+           (!CreateDirectoryW(data,NULL)&&GetLastError()!=ERROR_ALREADY_EXISTS))
+            return startup_error(L"Could not create the selected profile data folder.",FALSE);
+        if(_wputenv_s(L"RECOMPLAUNCHER_DATA",data)!=0)return startup_error(L"Could not select the selected profile data folder.",FALSE);
+        data_length=(DWORD)wcslen(data);
+    }
     if (data_length) {
         if (data_length >= ARRAYSIZE(data) || !SetCurrentDirectoryW(data))
             return startup_error(L"RECOMPLAUNCHER_DATA must name an existing writable folder.", FALSE);
         if (!GetCurrentDirectoryW(ARRAYSIZE(data), data) || _wputenv_s(L"RECOMPLAUNCHER_DATA", data) != 0)
             return startup_error(L"Could not resolve the launcher data directory.", FALSE);
-        if (swprintf_s(manifest, ARRAYSIZE(manifest), L"%lsassets-required.json", directory) < 0 ||
-            !CopyFileW(manifest, L"assets-required.json", FALSE))
-            return startup_error(L"Could not copy assets-required.json into the launcher data directory.", FALSE);
-        if (!CreateDirectoryW(L"cache", NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
-            return startup_error(L"Could not create the launcher cache directory.", FALSE);
+        const wchar_t *resources[]={L"assets-required.json",L"assets-required-jpn.json",L"assets-required-asian.json",L"assets-required-russian.json",L"assets-profiles.json"};
+        for(size_t i=0;i<ARRAYSIZE(resources);++i) {
+            DWORD target_length=GetFullPathNameW(resources[i],ARRAYSIZE(primary_pack),primary_pack,NULL);
+            if(!target_length || target_length>=ARRAYSIZE(primary_pack) ||
+               swprintf_s(manifest,ARRAYSIZE(manifest),L"%ls%ls",directory,resources[i])<0 ||
+               (_wcsicmp(manifest,primary_pack)!=0 && !CopyFileW(manifest,primary_pack,FALSE)))
+                return startup_error(L"Could not copy the asset version lists into the game data folder.",FALSE);
+        }
         _putenv_s("NX_DATA_ROOT", ".");
         wcscpy_s(directory, ARRAYSIZE(directory), data);
     }
@@ -163,16 +232,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         catherine_dev_save_isolate_startup() != 1)
         return startup_error(L"Could not prepare a temporary save for the requested DEV launch.", !redirected);
 
+    catherine_error_directory(directory);
+    // Explicit error reports own catherine-error.log. Keep normal diagnostics
+    // available to an attached console/QA pipe without creating routine logs.
     FILE *log;
-    if (!redirected) _wfreopen_s(&log, L"catherine-runtime.log", L"w", stderr);
+    if (!redirected) _wfreopen_s(&log, L"NUL", L"w", stderr);
     if (!has_standard_handle(STD_OUTPUT_HANDLE))
-        _wfreopen_s(&log, L"catherine-startup.log", L"w", stdout);
+        _wfreopen_s(&log, L"NUL", L"w", stdout);
 
+    if((japanese_profile || asian_profile || russian_profile) && separate_profile && !*pack_path && !GetFullPathNameW(japanese_profile?L"assets-jpn.pak":asian_profile?L"assets-asian.pak":L"assets-russian.pak",ARRAYSIZE(pack_path),pack_path,NULL))
+        return startup_error(L"Could not resolve the Japanese asset package.",FALSE);
+    if(!profile_selected && !*pack_path)find_auto_asset_pack(directory,pack_path,ARRAYSIZE(pack_path));
     int setup_status = catherine_asset_setup_launch(pack_path, game_path, update_path, prepare_only);
     if (prepare_only) return setup_status;
+    // Closing setup is an intentional exit, not a startup failure.
+    if (setup_status == 2) return 0;
     if (setup_status)
         return startup_error(L"Asset setup did not complete. See assets-errors.log in the game data folder.",
                              !redirected && !getenv("NX_HEADLESS"));
+    if(!profile_selected&&!explicit_pack)find_auto_asset_pack(directory,pack_path,ARRAYSIZE(pack_path));
     int packed = *pack_path ? asset_pak_initialize_from(pack_path) : asset_pak_initialize();
     if (packed < 0) {
         if (*pack_path) {

@@ -4,7 +4,10 @@
 #include "simd.h"
 #include "puzzle_hotload_guest.h"
 #include "puzzle_timing.h"
+#include "C:/catherine/recomp/Source/native-motion/native_colosseum_terminal.h"
 #include "app_elapsed.h"
+#include "C:/catherine/recomp/Source/native-motion/native_undo_filter.h"
+CatherineUndoFilterDerived catherine_native_undo_filter_state;
 
 void f_70000001c0(Cpu *c);
 void f_7000034b90(Cpu *c);
@@ -5445,6 +5448,7 @@ L_700021a590:;
 static void catherine_pause_shake_update(Cpu*,unsigned);
 void f_700021a5c0(Cpu *c) {
     FN_ENTER(0x700021a5c0ull);
+    catherine_pause_language_tick(c,c->x[0]);
     catherine_puzzle_pause_update(c->x[0]);
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x19 = c->x[19], x29 = c->x[29], x30 = c->x[30], sp_ = c->sp;
@@ -13761,6 +13765,7 @@ L_70002216a0:;
 
 void f_70002216c0(Cpu *c) {
     FN_ENTER(0x70002216c0ull);
+    if (catherine_hold_colosseum_task_boundary(c->x[0])) { c->x[0]=0;return; }
     Flags F = {0};
     uint64_t x0 = c->x[0], x1 = c->x[1], x8 = c->x[8], x9 = c->x[9], x19 = c->x[19], x30 = c->x[30];
     c->sp = (uint64_t)(c->sp - 0xe0ull);
@@ -32237,10 +32242,13 @@ L_7000231104:;
     x30 = 0x700023112cull; c->x[0] = x0; c->x[8] = x8; c->x[9] = x9; c->x[30] = x30; f_70001af280(c); x0 = c->x[0]; x8 = c->x[8]; x9 = c->x[9]; x30 = c->x[30];
     if (((x0 >> 0) & 1) == 0) { goto L_7000231238; }
     { uint64_t ea = x19 + 0x48cull; uint64_t v = LD32(ea); x8 = (uint64_t)(v); }
-    x9 = (uint32_t)((uint32_t)x8 + 0x1ull);
+    { const int colosseum_death_hold=catherine_hold_colosseum_death_counter(x19);
+    x9 = (uint32_t)((uint32_t)x8 + !colosseum_death_hold);
     (void)(fsub32(&F, (uint32_t)x8, 0x5ull));
     { uint64_t ea = x19 + 0x48cull; ST32(ea, (uint32_t)x9); }
+    if (colosseum_death_hold) { goto L_70002315f8; }
     if (fc_sub32(&F, CC_LT)) { goto L_70002315f8; }
+    }
     c->x[1] = (uint32_t)(0u | 0x1ull);
     c->x[2] = (uint32_t)(0u | 0x1ull);
     x0 = (uint64_t)(0ull | x19);
@@ -35646,6 +35654,7 @@ L_70002340d0:;
 
 void f_70002340e0(Cpu *c) {
     FN_ENTER(0x70002340e0ull);
+    unsigned native_undo_fog_fresh=0;
     Flags F = {0};
     uint64_t x0 = c->x[0], x8 = c->x[8], x9 = c->x[9], x19 = c->x[19], x30 = c->x[30], sp_ = c->sp;
     sp_ = (uint64_t)(sp_ - 0x80ull);
@@ -35756,6 +35765,7 @@ L_7000234264:;
     { uint64_t ea = x19 + 0x494ull; ST32(ea, (uint32_t)x8); }
     goto L_7000234394;
 L_7000234270:;
+    native_undo_fog_fresh=1;
     { uint64_t ea = c->x[20] + 0x28ull; ST8(ea, (uint32_t)x8); }
     x8 = (uint64_t)(0ull | 0xc000000000000000ull);
     x0 = (uint32_t)(0xbbbull);
@@ -35834,6 +35844,7 @@ L_7000234348:;
     fp_op_s(c, FOP_MUL, 0, 0, 1);
     x0 = (uint32_t)(0u | 0u);
     { uint64_t ea = c->x[20] + 0x40ull; ST32(ea, VS32(0)); }
+    catherine_native_undo_filter_note(x19,c->x[20],(uint32_t)x8,VS32(0),native_undo_fog_fresh);
     goto L_70002343b0;
 L_7000234388:;
     x8 = (uint32_t)(0u | 0x3ull);

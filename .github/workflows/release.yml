@@ -1,29 +1,44 @@
-name: Build release
+name: Build packages
+run-name: ${{ inputs.platform || 'All platforms' }} build — ${{ github.ref_name }}
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      platform:
+        description: 'Platforms to build'
+        type: choice
+        options: [All, Windows, Linux]
+        default: All
       release_tag:
-        description: 'Release tag to create after both builds pass (blank builds artifacts only)'
+        description: 'Release tag to create after selected builds pass (blank builds artifacts only)'
         required: false
         default: ''
+      release_type:
+        description: 'Publish as a regular release or pre-release'
+        type: choice
+        options: [prerelease, release]
+        default: prerelease
+      run_input_checks:
+        description: 'Run the full Windows input and timing regression suite'
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
   build:
+    name: Build ${{ matrix.artifact }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-            platform: Windows
-          - os: ubuntu-24.04
-            platform: Linux
+        include: ${{ fromJSON(inputs.platform == 'Windows' && '[{"os":"windows-2025","platform":"Windows","cpu":"automatic","artifact":"Windows"}]' || inputs.platform == 'Linux' && '[{"os":"ubuntu-24.04","platform":"Linux","cpu":"automatic","artifact":"Linux"}]' || '[{"os":"windows-2025","platform":"Windows","cpu":"automatic","artifact":"Windows"},{"os":"ubuntu-24.04","platform":"Linux","cpu":"automatic","artifact":"Linux"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -60,14 +75,47 @@ jobs:
         run: python Source/tests/launcher_linux_startup_check.py
       - name: Validate developer checkpoint resources
         run: python Source/tests/dev_checkpoint_package_check.py
+      - name: Check workspace path relocation
+        run: python Source/tests/build_workspace_test.py
+      - name: Check optional Russian package layout
+        run: python Source/tests/optional_russian_package_test.py
+      - name: Validate standalone Russian translation
+        run: python -c "from Source.tools.release_package_layout import validate_russian_pack; validate_russian_pack('Source/resources/Russian.pak')"
       - name: Build
         env:
           CATHERINE_REQUIRE_BUNDLED_FFMPEG: "1"
           CATHERINE_VULKAN_INCLUDE: ${{ github.workspace }}/Build/vulkan-headers/include
-        run: python build.py --jobs 2
-      - name: Run input and timing checks
+        run: python build.py --cpu ${{ matrix.cpu }} --jobs 2
+      - name: Check Linux automatic AVX selection
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install capstone==5.0.7
+          python Source/tests/cpu_build_profile_test.py
+          python Source/tests/skin_kernel_isa_test.py
+          python Source/tests/zstd_dispatch_isa_test.py
+          python Source/tools/cpu_dispatch_check.py
+          python Source/tools/cpu_linux_compat_check.py Build/catherine --allow-dispatched-assets --report Build/automatic-cpu-verified.json
+      - name: Check Linux setup window
+        if: runner.os == 'Linux'
+        run: |
+          python Source/tests/linux_setup_window_test.py
+          python Source/tests/linux_desktop_updates_test.py
+      - name: Install artwork-check dependency
         if: runner.os == 'Windows'
+        run: python -m pip install Pillow==12.3.0
+      - name: Run input and timing checks
+        if: runner.os == 'Windows' && (github.event_name != 'workflow_dispatch' || inputs.run_input_checks)
         run: python Source/tools/release_input_checks.py
+      - name: Check automatic AVX selection
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install capstone==5.0.7 pefile==2024.8.26
+          python Source/tests/native_setup_isa_test.py
+          python Source/tools/native_renderer_checks.py --compatible
+          python Source/tests/cpu_only_skinning_test.py
+          python Source/tests/cpu_build_profile_test.py
+          python Source/tools/cpu_dispatch_check.py
+          python Source/tools/cpu_compat_check.py Build/Catherine.exe --allow-avx --allow-dispatched-avx2 --allow-dispatched-fma --allow-dispatched-assets --report Build/automatic-cpu-verified.json
       - name: Fetch unchanged Windows video libraries
         if: runner.os == 'Windows'
         env:
@@ -76,20 +124,34 @@ jobs:
       - name: Package
         env:
           RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
+          BUILD_VARIANT: ${{ matrix.cpu }}
         run: python Source/tools/package_ci_release.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Catherine-${{ matrix.platform }}
+          name: Catherine-${{ matrix.artifact }}
           path: Build/release/*
           if-no-files-found: error
+      - name: Upload optional Russian translation once
+        if: matrix.platform == 'Windows' || inputs.platform == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Catherine-Russian
+          path: Source/resources/Russian.pak
+          if-no-files-found: error
+          compression-level: 0
       - name: Upload build logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-${{ matrix.platform }}
-          path: Build/logs/
+          name: logs-${{ matrix.artifact }}
+          path: |
+            Build/logs/
+            Build/logs-compatible/
+            Build/logs-automatic/
+            Build/cpu-dispatch-checks/result.json
+            Build/automatic-cpu-verified.json
   publish:
-    if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -101,9 +163,16 @@ jobs:
           pattern: Catherine-*
           path: release
           merge-multiple: true
-      - name: Publish Alpha 2.4 pre-release
+      - name: Publish release packages
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TYPE: ${{ inputs.release_type || 'prerelease' }}
         run: |
-          gh release create "$RELEASE_TAG" release/* --target "$GITHUB_SHA" --prerelease --latest=false --title "Alpha 2.4" --notes-file .github/alpha-2.4-notes.md
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+          else
+            flags=(--latest)
+            if [ "$RELEASE_TYPE" = prerelease ]; then flags=(--latest=false --prerelease); fi
+            gh release create "$RELEASE_TAG" release/* --target "$GITHUB_SHA" "${flags[@]}" --title "${RELEASE_TAG#v}" --notes-file ".github/${RELEASE_TAG#v}-notes.md"
+          fi

@@ -1,3 +1,6 @@
+#include "nvn_astc.h"
+#include "C:/catherine/recomp/Source/native-renderer/image_format_fallback.h"
+#include "C:/catherine/recomp/Source/platform/error_log.h"
 // Pipelines and sampled resources (nvn_pipeline.h). Everything is cached for the life of the process: layouts by
 // their bindings, pipelines by their full state, samplers by their state, views by (image, type).
 #include <algorithm>
@@ -16,6 +19,8 @@
 #include "nvn_descriptor_bytes.h"
 #include "nvn_controller_art.h"
 #include "nvn_pipeline.h"
+#include "C:/catherine/recomp/Source/platform/error_log.h"
+#include "shadow_filter_spirv.h"
 #include "producer_pipeline.h"
 #include "producer_fixed_pipeline.h"
 #include "native_pipeline_definition.h"
@@ -25,6 +30,7 @@
 #include "platform.h"
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
 #include "catherine_refresh.h"
+#include "catherine_settings_win.h"
 #include "movie_interpolation.h"
 #endif
 
@@ -39,6 +45,10 @@ VkFormat view_format(const GpuImage& img, uint32_t nvn) {
     if (VkFormat f; bc_view_format(img, nvn, f)) return f;  // decoded BC (nvn_bc.cpp)
     if (!nvn || nvn == img.nvn_format || img.alpha_from_r || img.aspect != VK_IMAGE_ASPECT_COLOR_BIT) return img.format;
     VkFormat f = vk_format(nvn);
+    if(rgb_expansion(vk_format(img.nvn_format)).format==img.format) {
+        const auto expanded=rgb_expansion(f);
+        if(expanded.channel_bytes)f=expanded.format;
+    }
     uint32_t bw = 1, bh = 1, bytes = 0, iw = 1, ih = 1, ibytes = 0;
     format_block(nvn, bw, bh, bytes);
     format_block(img.nvn_format, iw, ih, ibytes);
@@ -80,18 +90,36 @@ VkShaderStageFlags stage_bit(ShaderStage s) {
 
 // `kinds`: per vertex input location, 0 float or the integer kind of its attribute format (vertex_int_kind).
 // `unwritten`: fragment input locations the vertex stage does not write (default_unwritten_inputs).
+bool filter_shadows_active=true;
+bool requested_shadow_filter(){
+    static const char* override_value=std::getenv("CATHERINE_SHADOW_FILTER");
+    if(override_value)return override_value[0]=='1';
+#ifdef CATHERINE_HIGH_REFRESH_BUILD
+    return catherine::requested_shadow_filtering();
+#else
+    return false;
+#endif
+}
 VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, uint32_t unwritten = 0) {
-    static std::map<std::tuple<const ShaderInfo*, std::string, uint32_t>, VkShaderModule> cache;
+    static std::map<std::tuple<const ShaderInfo*, std::string, uint32_t,bool>, VkShaderModule> cache;
     // The integer-vertex-input patch (skinned models' bone indices; without it Metal refuses every character's
     // pipeline, DEBUG.md #25/#26). NX_INT_ATTRIBS=0 turns it off.
     static const char* int_env = std::getenv("NX_INT_ATTRIBS");
     static const bool off = int_env && int_env[0] == '0';
     std::string k = kinds && !off ? std::string(reinterpret_cast<const char*>(kinds), 16) : std::string(16, '\0');
-    auto& m = cache[{s, k, unwritten}];
+    auto& m = cache[{s, k, unwritten,filter_shadows_active}];
     if (!m) {
         bool is_patched = false;
         const uint8_t* int_kinds = k != std::string(16, '\0') ? reinterpret_cast<const uint8_t*>(k.data()) : nullptr;
         std::vector<uint32_t> code = patched_spirv(s, int_kinds, unwritten, &is_patched);
+        const bool filter_shadows=filter_shadows_active;
+        if(filter_shadows && s->stage==ShaderStage::Fragment) {
+            std::vector<uint32_t> filtered;unsigned comparisons=0;
+            if(filter_shadow_comparisons(code,filtered,comparisons)) {
+                code=std::move(filtered);
+                log("nvn/vk: shadow PCF 3x3 shader %s comparisons=%u",s->hash.c_str(),comparisons);
+            }
+        }
         if (s->stage == ShaderStage::Vertex) clip_z_module(s, code);  // NX_CLIP_Z_PATCH (nvn_spirv_clip.cpp)
         VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         ci.codeSize = code.size() * 4;
@@ -338,8 +366,10 @@ VkPipeline graphics_pipeline_impl(const PipelineKey& key, const ProgramLayout& l
     // By the key's bytes, as before, but hashed (nvn_pipeline.h) instead of a ~700-byte std::string built and
     // compared down a tree per draw; and the last entry first: consecutive draws mostly share their state.
     using Key = ByteKey<sizeof(PipelineKey)>;
-    static std::unordered_map<Key, VkPipeline, ByteKeyHash> cache;
-    static const std::pair<const Key, VkPipeline>* last = nullptr;  // entries are never erased
+    static std::unordered_map<Key, VkPipeline, ByteKeyHash> caches[2];
+    auto& cache=caches[filter_shadows_active];
+    static const std::pair<const Key, VkPipeline>* last_variants[2]{};
+    auto& last=last_variants[filter_shadows_active];  // entries are never erased
     if (last && std::memcmp(&key, last->first.b, sizeof key) == 0) return last->second;
     Key k;
     std::memcpy(k.b, &key, sizeof key);
@@ -439,6 +469,14 @@ VkPipeline graphics_pipeline_impl(const PipelineKey& key, const ProgramLayout& l
 
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = key.samples;
+    static const bool sample_shading=[] {
+        if(const char* e=std::getenv("CATHERINE_SAMPLE_SHADING"))return e[0]=='1';
+        return false;
+    }();
+    ms.sampleShadingEnable=sample_shading && key.samples!=VK_SAMPLE_COUNT_1_BIT && vk_features().sampleRateShading;
+    ms.minSampleShading=ms.sampleShadingEnable?1.f:0.f;
+    if(ms.sampleShadingEnable){static bool reported=false;if(!reported){reported=true;log("nvn/vk: per-sample shading enabled at %ux",unsigned(key.samples));}}
+
     // BindMultisampleState's alpha to coverage (G7; single-sampled targets: alpha under 0.5 drops the fragment),
     // logged once per pipeline that has it. NX_NO_ALPHA_TO_COVERAGE=1: off, as when it was a stub.
     static const bool no_a2c = std::getenv("NX_NO_ALPHA_TO_COVERAGE") != nullptr;
@@ -543,8 +581,10 @@ VkPipeline graphics_pipeline_impl(const PipelineKey& key, const ProgramLayout& l
     const uint64_t t0 = plat::monotonic_ns();
     VkResult made = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &p);
     note_pipeline_created(plat::monotonic_ns() - t0);
-    if (made != VK_SUCCESS)
+    if (made != VK_SUCCESS) {
+        CATHERINE_ERROR("Renderer", "vkCreateGraphicsPipelines failed (VkResult %d), shaders %s + %s",int(made),key.vs?key.vs->hash.c_str():"-",key.fs?key.fs->hash.c_str():"-");
         log("nvn/vk: pipeline for %s + %s failed", key.vs ? key.vs->hash.c_str() : "-", key.fs ? key.fs->hash.c_str() : "-");
+    }
     else if (g_trace)
         log("nvn/vk: pipeline %zu: %s + %s", cache.size() + 1, key.vs ? key.vs->hash.c_str() : "-", key.fs ? key.fs->hash.c_str() : "-");
     return (last = &*cache.emplace(k, p).first)->second;
@@ -637,6 +677,14 @@ VkPipeline create_native_pipeline(const native_pipeline::Definition& key,const P
 
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = key.samples;
+    static const bool sample_shading=[] {
+        if(const char* e=std::getenv("CATHERINE_SAMPLE_SHADING"))return e[0]=='1';
+        return false;
+    }();
+    ms.sampleShadingEnable=sample_shading && key.samples!=VK_SAMPLE_COUNT_1_BIT && vk_features().sampleRateShading;
+    ms.minSampleShading=ms.sampleShadingEnable?1.f:0.f;
+    if(ms.sampleShadingEnable){static bool reported=false;if(!reported){reported=true;log("nvn/vk: per-sample shading enabled at %ux",unsigned(key.samples));}}
+
     // BindMultisampleState's alpha to coverage (G7; single-sampled targets: alpha under 0.5 drops the fragment),
     // logged once per pipeline that has it. NX_NO_ALPHA_TO_COVERAGE=1: off, as when it was a stub.
     static const bool no_a2c = std::getenv("NX_NO_ALPHA_TO_COVERAGE") != nullptr;
@@ -696,8 +744,10 @@ VkPipeline create_native_pipeline(const native_pipeline::Definition& key,const P
     const uint64_t t0 = plat::monotonic_ns();
     VkResult made = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &p);
     note_pipeline_created(plat::monotonic_ns() - t0);
-    if (made != VK_SUCCESS)
+    if (made != VK_SUCCESS) {
+        CATHERINE_ERROR("Renderer", "vkCreateGraphicsPipelines failed (VkResult %d), shaders %s + %s",int(made),key.vs?key.vs->hash.c_str():"-",key.fs?key.fs->hash.c_str():"-");
         log("nvn/vk: pipeline for %s + %s failed", key.vs ? key.vs->hash.c_str() : "-", key.fs ? key.fs->hash.c_str() : "-");
+    }
     else if (g_trace)
         log("nvn/vk: pipeline %zu: %s + %s", native_pipeline::creations, key.vs ? key.vs->hash.c_str() : "-", key.fs ? key.fs->hash.c_str() : "-");
     return p;
@@ -708,20 +758,21 @@ struct NativePipelineEntry {
     native_pipeline::Definition definition;
     VkPipeline pipeline;
     VkPipelineLayout layout;
-    bool descriptor_buffer;
+    bool descriptor_buffer,filtered;
 };
 const NativePipelineEntry& native_pipeline_entry(const native_pipeline::Definition& definition,const ProgramLayout& layout){
     using namespace native_pipeline;
     // Entries are never erased. References and pointers survive unordered_map
     // rehash, so a current-input memo may borrow this immutable value safely.
-    static std::unordered_map<Key,NativePipelineEntry,KeyHash> cache;
-    static const std::pair<const Key,NativePipelineEntry>* last=nullptr;
+    static std::unordered_map<Key,NativePipelineEntry,KeyHash> caches[2];
+    auto& cache=caches[filter_shadows_active];
+    static const std::pair<const Key,NativePipelineEntry>* variants[2]{};auto& last=variants[filter_shadows_active];
     const auto identity=key(definition,layout);
     if(last&&last->first==identity){++cache_hits;return last->second;}
     if(auto found=cache.find(identity);found!=cache.end()){++cache_hits;return(last=&*found)->second;}
     ++creations;
     const auto pipeline=create_native_pipeline(definition,layout);
-    return(last=&*cache.emplace(identity,NativePipelineEntry{definition,pipeline,layout.layout,layout.bytes[0]!=nullptr}).first)->second;
+    return(last=&*cache.emplace(identity,NativePipelineEntry{definition,pipeline,layout.layout,layout.bytes[0]!=nullptr,filter_shadows_active}).first)->second;
 }
 }
 VkPipeline graphics_pipeline_definition(const native_pipeline::Definition& definition,const ProgramLayout& layout){
@@ -738,7 +789,7 @@ native_pipeline::Selection graphics_pipeline_current(const ShaderInfo* vs,const 
     struct Bucket{const NativePipelineEntry* ways[memo_ways]{};uint32_t next=0;};
     static Bucket buckets[memo_bucket_count];
     ++memo_requests;
-    const auto matches=[&](const NativePipelineEntry* entry){return entry&&unchanged(entry->definition,entry->layout,entry->descriptor_buffer,vs,fs,draw,layout,colors,depth,count,ufloat,samples);};
+    const auto matches=[&](const NativePipelineEntry* entry){return entry&&entry->filtered==filter_shadows_active&&unchanged(entry->definition,entry->layout,entry->descriptor_buffer,vs,fs,draw,layout,colors,depth,count,ufloat,samples);};
     const NativePipelineEntry* found=matches(last)?last:nullptr;
     uint32_t bucket_index=0;
     bool associative=false;
@@ -792,9 +843,30 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
     bool is3d = img.view_type == VK_IMAGE_VIEW_TYPE_3D;
     for (const auto& w : writes) {
         if (w.level >= img.levels) continue;
-        Upload u = upload(w.data.data(), w.data.size(), 16);
+        const uint32_t mip_width=std::max(1u,img.width>>w.level),mip_height=std::max(1u,img.height>>w.level);
+        const uint32_t slices=is3d?std::max(1u,img.depth>>w.level):img.layers;
+        if(!w.w||!w.h||!w.d||w.x>mip_width||w.w>mip_width-w.x||w.y>mip_height||w.h>mip_height-w.y||w.z>slices||w.d>slices-w.z) continue;
+        uint32_t bw=1,bh=1,bytes=4;format_block(t.format,bw,bh,bytes);
+        const uint64_t packed_bytes=((uint64_t(w.w)+bw-1)/bw)*((uint64_t(w.h)+bh-1)/bh)*w.d*bytes;
+        if(packed_bytes>w.data.size()) continue;
+        const auto expansion=rgb_expansion(vk_format(t.format));
+        const bool rgb=expansion.channel_bytes&&expansion.format==img.format;
+        const bool astc=astc_decoded(t.format),bc=bc_host_decode(t.format);
+        const uint64_t pixels=uint64_t(w.w)*w.h*w.d;
+        const uint32_t converted_bytes=rgb?expansion.channel_bytes*4:astc||img.alpha_from_r?4:bc?bc_decoded_bytes(t.format):0;
+        Upload u;
+        if(converted_bytes) {
+            if(pixels>(256ull<<20)/converted_bytes) continue;
+            u=upload_alloc(pixels*converted_bytes,16);
+            if(rgb)expand_rgb_texels(w.data.data(),u.ptr,pixels,expansion);
+            else if(astc)astc_decode_image(w.data.data(),w.w,w.h,w.d,bw,bh,t.format>=0x87,u.ptr);
+            else if(bc)bc_decode(t.format,w.data.data(),w.w,w.h,w.d,u.ptr);
+            else for(uint64_t i=0;i<pixels;++i){u.ptr[i*4]=u.ptr[i*4+1]=u.ptr[i*4+2]=255;u.ptr[i*4+3]=w.data[i];}
+        } else {
+            u=upload(w.data.data(),w.data.size(),16);
+        }
         img.controller_art_id = 0;
-        if (!w.level && !w.x && !w.y && !w.z && w.d == 1 && w.w == img.width && w.h == img.height)
+        if (!converted_bytes && !w.level && !w.x && !w.y && !w.z && w.d == 1 && w.w == img.width && w.h == img.height)
             controller_art_identify(img, u.ptr, w.data.size());
         VkBufferImageCopy r{};
         r.bufferOffset = u.offset;
@@ -811,7 +883,7 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
 
 uint64_t g_submit_serial = 0;
 
-void pipeline_begin_submit() { g_submit_serial++; }
+void pipeline_begin_submit() {filter_shadows_active=requested_shadow_filter();g_submit_serial++;}
 
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
 namespace {
@@ -904,7 +976,7 @@ uint64_t g_not_ready[6];  // why sampled_ready said no: no image, dirty, texel w
 bool sampled_ready(uint64_t texture) {
     Texture* t = get<Texture>(texture);
     if (!t || !t->image) return g_not_ready[0]++, false;  // no image yet (missing textures are the caller's)
-    if (controller_art_changed(*t->image)) return false;
+    if (!distortion_settings_current(*t->image) || controller_art_changed(*t->image)) return false;
     check_linear_content(*t);
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     if (movie_texture_changed(*t, *t->image)) return false;
@@ -921,7 +993,7 @@ bool sampled_ready(uint64_t texture) {
 bool sampled_ready_bound(const native_bindings::Binding& binding) {
     Texture* t=native_bindings::checked(binding);
     if (!t || !t->image) return g_not_ready[0]++, false;  // no image yet (missing textures are the caller's)
-    if (controller_art_changed(*t->image)) return false;
+    if (!distortion_settings_current(*t->image) || controller_art_changed(*t->image)) return false;
     check_linear_content(*t);
 #ifdef CATHERINE_HIGH_REFRESH_BUILD
     if (movie_texture_changed(*t, *t->image)) return false;
@@ -943,6 +1015,12 @@ void sampled_ready_log() {
 }
 
 VkImageView attachment_view(GpuImage& img, uint32_t level, uint32_t layer, VkFormat format) {
+    const auto required=img.aspect==VK_IMAGE_ASPECT_COLOR_BIT?VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT:VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    if(img.usage && !(img.usage&required)) {
+        static std::set<VkFormat> reported;
+        if(reported.insert(img.format).second) CATHERINE_ERROR("Renderer", "Texture format %d cannot be used as a render attachment on this GPU; omitted to avoid an invalid Vulkan command",int(img.format));
+        return VK_NULL_HANDLE;
+    }
     if (format == VK_FORMAT_UNDEFINED) format = img.format;
     level = std::min(level, img.levels - 1);
     // A 3D image's slice is a layer of its 2D-array-compatible views, counted at this level.
@@ -1047,6 +1125,7 @@ VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
                                           (unsigned long long)no_image, (unsigned long long)incompatible);
         return dummy_view(cb, shape);
     }
+    if(auto* hd=controller_art_hd_sampled_image(*img))return hd->view;
     *layout = img->rendered ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     transition(cb, *img, *layout);
     // The swizzle belongs to the texture (its builder, or its pool view), not to the image: an image may be shared
@@ -1097,6 +1176,7 @@ VkImageView sampled_view_native(VkCommandBuffer cb, uint64_t texture, const nati
                                           (unsigned long long)no_image, (unsigned long long)incompatible);
         return dummy_view_native(cb, contract);
     }
+    if(auto* hd=controller_art_hd_sampled_image(*img))return hd->view;
     *layout = img->rendered ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     transition(cb, *img, *layout);
     // The swizzle belongs to the texture (its builder, or its pool view), not to the image: an image may be shared
@@ -1142,6 +1222,7 @@ VkImageView sampled_view_bound(VkCommandBuffer cb,const native_bindings::Binding
                                           (unsigned long long)no_image, (unsigned long long)incompatible);
         return dummy_view_native(cb, contract);
     }
+    if(auto* hd=controller_art_hd_sampled_image(*img))return hd->view;
     *layout = img->rendered ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     transition(cb, *img, *layout);
     VkImageView v=consume_bound_view(cb,binding,contract,*img,false);
@@ -1166,7 +1247,9 @@ VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgramLayout& layout) {
         ci.stage.module = module_of(cs);
         ci.stage.pName = "main";
         ci.layout = layout.layout;
-        if (p_vkCreateComputePipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &p) != VK_SUCCESS) {
+        const VkResult made=p_vkCreateComputePipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &p);
+        if (made != VK_SUCCESS) {
+            CATHERINE_ERROR("Renderer", "vkCreateComputePipelines failed (VkResult %d), shader %s",int(made),cs->hash.c_str());
             log("nvn/vk: compute pipeline for %s failed", cs->hash.c_str());
             p = VK_NULL_HANDLE;
         }

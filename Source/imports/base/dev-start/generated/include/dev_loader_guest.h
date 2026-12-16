@@ -2,6 +2,7 @@
 #include "dev_loader_native.h"
 #include "karma-native.h"
 #include "difficulty-native.h"
+#include "intoxication-native.h"
 #include "puzzle_recipe_guest.h"
 #if defined(__ANDROID__)
 #include "catherine_guest_window.h"
@@ -68,6 +69,8 @@ static int catherine_dev_native_load(Cpu *c) {
      }
      const int karma_result=catherine_dev_karma_apply(c,config,karma_enabled,karma_value,&karma_readback);
      if(karma_result<0){error=karma_result;error_text="The native karma override failed validation.";goto catherine_dev_native_restore_done;}
+     const int intoxication_result=catherine_dev_intoxication_restore(config);
+     if(intoxication_result<0){error=intoxication_result;error_text="The DEV intoxication snapshot is invalid.";goto catherine_dev_native_restore_done;}
      int32_t difficulty=-1,difficulty_readback=0;
      if(!catherine_dev_loader_difficulty(&difficulty)){error=-40;error_text="The DEV difficulty snapshot is unavailable.";goto catherine_dev_native_restore_done;}
      const int difficulty_result=catherine_dev_difficulty_apply(config,difficulty,&difficulty_readback);

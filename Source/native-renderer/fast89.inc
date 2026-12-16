@@ -136,8 +136,8 @@ struct Template {
     Cmd c{};
     const ProgramLayout* layout = nullptr;
     std::vector<const ShaderInfo*> shaders;
-    std::vector<VertexAttrib> attribs;
-    std::vector<VertexStream> streams;
+    experimental_layout::Values<VertexAttrib> attribs;
+    experimental_layout::Values<VertexStream> streams;
     StateSnap state;
     uint32_t tex_mask127[2] = {0, 0}, img_mask127[2] = {0, 0};  // cmd127: bound slots per stage (vertex, fragment)
     bool full127 = true;                                         // compare every slot (unknown bindings)
@@ -273,6 +273,9 @@ void capture(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, 
     if (gathered) { ++g_cap_why[1]; return; }
     if (quad_arrays || layout.dynamic) { ++g_cap_why[2]; return; }
     if (vs->hash == "52421ce0a854d776") return;  // fit_screen_gradient's shader: its inputs are rewritten
+    // Wide UI batches may contain independently anchored sprites and own a
+    // patched vertex upload. Replaying those inputs must never transform twice.
+    if (g_pass_extent.width*9ull>g_pass_extent.height*16ull && pixel_space_ui(*vs)) return;
     uint64_t key=0;
     const bool use_admission=admission_enabled();
     if(use_admission){key=key97(vs,fs,&layout,mode,indexed,c);if(!admit_capture(cb,key))return;}
@@ -368,10 +371,9 @@ Template* match(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexe
         T.indexed != indexed || !same_cmd(T.c, c) || std::memcmp(&T.t, &t, sizeof t) != 0 || T.shaders != shaders ||
         T.attribs.size() != g_state.attribs.size() || T.streams.size() != g_state.streams.size())
         return nullptr;
-    if (!T.attribs.empty() && std::memcmp(T.attribs.data(), g_state.attribs.data(), T.attribs.size() * sizeof(VertexAttrib)))
-        return nullptr;
-    if (!T.streams.empty() && std::memcmp(T.streams.data(), g_state.streams.data(), T.streams.size() * sizeof(VertexStream)))
-        return nullptr;
+    // Equal immutable handles prove equal bytes. Mixed/fallback handles still
+    // compare their complete arrays, preserving the original admission rule.
+    if (!T.attribs.same(g_state.attribs) || !T.streams.same(g_state.streams))return nullptr;
     if (T.full127) {
         StateSnap now;
         snap_state(now);
@@ -480,11 +482,16 @@ void verify(const Template& T, VkPipeline pipeline, const DrawInputs& in) {
 // The template's replay: the tail of draw() with the template's results (and the matrix binding computed now).
 bool fast89_replay(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c,
                    const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayout& layout, fast89::Template& T) {
+    const auto scope_live64=[&] {
+        return g_rendering && T.cb==cb && T.epoch==fast89::g_epoch && T.pass==g_pass_serial &&
+            T.ring==replay::memo87::g_epoch.load(std::memory_order_relaxed);
+    };
     thread_local std::vector<DescriptorValue> values;
     values = T.values;
     if (T.matrix_value >= 0)
         values[size_t(T.matrix_value)].buffer =
             replay::materials::uniform_info(cb, T.matrix_recipe);
+    if(!scope_live64())return false;
     if (g_bound.cb != cb) g_bound = Bound{}, g_bound.cb = cb;
     if (g_bound.pipeline != T.pipeline) {
         p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, T.pipeline);
@@ -493,19 +500,12 @@ bool fast89_replay(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool ind
         g_state_kept++;
     }
     bind_descriptor_values(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, values);
+    if(!scope_live64())return false;
     for (uint32_t s = 0; s < 15; s++)
         if (T.in.used >> s & 1) bind_vertex(cb, s, T.in.vertex[s]);
     bind_vertex(cb, 15, zero_stream());
-    VkViewport vp{0, 0, float(g_pass_extent.width), float(g_pass_extent.height), 0, 1};
-    if (g_state.has_viewport)
-        vp = {float(g_state.viewport[0]), float(g_state.viewport[1]), float(g_state.viewport[2]),
-              float(g_state.viewport[3]), g_state.depth_near, g_state.depth_far};
-    vp.y += vp.height, vp.height = -vp.height;
-    VkRect2D sc{{0, 0}, g_pass_extent};
-    if (g_state.has_scissor)
-        sc = {{std::max(0, g_state.scissor[0]), std::max(0, g_state.scissor[1])},
-              {uint32_t(std::max(0, g_state.scissor[2])), uint32_t(std::max(0, g_state.scissor[3]))}};
-    set_dynamic(cb, vp, sc);
+    const auto native64=producer_raster::prepare(g_state,g_pass_extent);
+    set_vulkan_dynamic(cb,native64.viewport,native64.scissor,native64.dynamic);
     if (indexed) {
         uint32_t count = uint32_t(c.i[0]);
         int32_t vertex_offset = c.i[1];
@@ -516,7 +516,10 @@ bool fast89_replay(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool ind
             p_vkCmdBindIndexBuffer(cb, T.in.index.buffer, T.in.index.offset, T.in.index_type);
             g_bound.has_index = true, g_bound.index = T.in.index, g_bound.index_type = T.in.index_type, g_state_set++;
         }
-        p_vkCmdDrawIndexed(cb, count, uint32_t(std::max(1, c.i[3])), 0, vertex_offset, uint32_t(c.i[2]));
+        if(engine_vk::present(c)&&engine_vk::decode(c).index_type==T.in.index_type){
+            const auto args=engine_vk::decode(c).args;
+            p_vkCmdDrawIndexed(cb,args.indexCount,args.instanceCount,args.firstIndex,args.vertexOffset,args.firstInstance);
+        }else p_vkCmdDrawIndexed(cb, count, uint32_t(std::max(1, c.i[3])), 0, vertex_offset, uint32_t(c.i[2]));
     } else {
         p_vkCmdDraw(cb, uint32_t(c.i[1]), uint32_t(std::max(1, c.i[3])), uint32_t(c.i[0]), uint32_t(c.i[2]));
     }

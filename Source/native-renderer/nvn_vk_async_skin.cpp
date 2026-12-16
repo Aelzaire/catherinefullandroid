@@ -25,17 +25,25 @@
 #include <vector>
 
 #include "nvn_vk.h"
+#include "nvn_gpu_pick.h"
 #include "native_submit_resources.h"
 #include "native_texture_bindings.h"
 #include "platform.h"
 #include "periodic_render_log.h"
+#include "C:/catherine/recomp/Source/platform/error_log.h"
+#include "C:/catherine/recomp/Source/platform/render_status.h"
 #include "catherine_settings_win.h"
+#include "catherine_refresh.h"
+#include "ultrawide_layout.h"
+#include "C:/catherine/recomp/Source/native-renderer/cpu_fallback_modes.h"
+#include "C:/catherine/recomp/Source/native-renderer/fullscreen_exclusive.h"
 
 #include <nx/game.h>
+#include "C:/catherine/recomp/Source/platform/performance_report.h"
 
 namespace cmdthread86 { bool installed(); }  // perf 2026-11-22
 namespace nx::nvn {
-namespace replay {void written_wait_async_skin_jobs();void native_skin_flush_readbacks(VkCommandBuffer);}
+namespace replay {void written_wait_async_skin_jobs();}
 
 using namespace nx::vk;
 
@@ -44,6 +52,10 @@ namespace {
 
 std::recursive_mutex g_gpu;  // the whole GPU side: one submitting thread at a time
 bool g_ready = false, g_failed = false;
+#ifdef _WIN32
+exclusive_screen::State g_exclusive;
+bool g_surface_capabilities2=false;
+#endif
 VkInstance g_instance = VK_NULL_HANDLE;
 VkPhysicalDevice g_physical = VK_NULL_HANDLE;
 VkDevice g_device = VK_NULL_HANDLE;
@@ -59,6 +71,7 @@ VkFence g_fence = VK_NULL_HANDLE;
 
 VkSurfaceKHR g_surface = VK_NULL_HANDLE;
 VkSwapchainKHR g_swapchain = VK_NULL_HANDLE;
+unsigned g_sc_presentation=~0u;
 std::vector<VkImage> g_sc_images;
 VkExtent2D g_sc_extent{};
 VkExtent2D g_sc_current{};  // the surface's currentExtent when the swapchain was made (SUBOPTIMAL: did it change?)
@@ -88,6 +101,7 @@ PFN_vkCreateDevice p_create_device = nullptr;
 // A lost device means the GPU hung (a shader looping for ever): the process ends at once. Submitting more work, or
 // waiting, keeps the GPU stuck, and on macOS that froze WindowServer and restarted the machine.
 [[noreturn]] void gpu_hung(const char* why) {
+    CATHERINE_FATAL("GPU", "GPU device lost or timed out: %s", why);
     log("nvn/vk: GPU hang (%s): stopping", why);
     std::fprintf(stderr, "nvn/vk: GPU hang (%s): stopping\n", why);
     _exit(4);
@@ -97,6 +111,7 @@ namespace {
 
 bool check(VkResult r, const char* what) {
     if (r >= 0) return true;
+    CATHERINE_ERROR("Vulkan", "%s failed (VkResult %d)", what, int(r));
     log("nvn/vk: %s failed (%d)", what, int(r));
     if (r == VK_ERROR_DEVICE_LOST) gpu_hung(what);
     return false;
@@ -116,6 +131,7 @@ bool init() {
     g_failed = true;  // until everything below succeeds
     auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(plat::vulkan_get_instance_proc_addr());
     if (!gipa) {
+        CATHERINE_ERROR("Renderer", "The Vulkan loader is unavailable");
         log("nvn/vk: no Vulkan loader");
         return false;
     }
@@ -130,6 +146,10 @@ bool init() {
     p_enum_instance_ext(nullptr, &n, iext.data());
     std::vector<const char*> exts = {VK_KHR_SURFACE_EXTENSION_NAME, plat::vulkan_surface_extension()};
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+#ifdef _WIN32
+    g_surface_capabilities2=has_extension(iext,VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    if(g_surface_capabilities2)exts.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+#endif
     if (has_extension(iext, "VK_KHR_portability_enumeration")) {
         exts.push_back("VK_KHR_portability_enumeration");
         ici.flags |= 0x00000001;  // VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
@@ -151,16 +171,50 @@ bool init() {
     std::vector<VkPhysicalDevice> gpus(n);
     p_enum_physical(g_instance, &n, gpus.data());
     gpus.resize(n);
-    g_physical = pick_physical_device(gpus);  // NX_GPU, default: the first discrete GPU (nvn_gpu_pick.cpp)
-    if (!g_physical) {
+    const auto preferred = pick_physical_device(gpus);  // NX_GPU, default: the first discrete GPU (nvn_gpu_pick.cpp)
+    if (!preferred) {
+        CATHERINE_ERROR("Renderer", "No usable Vulkan GPU was found");
         log("nvn/vk: no GPU");
         return false;
     }
+    g_gipa = reinterpret_cast<void*>(gipa);
+    const auto requested_int=[](const char* name) {const auto* value=std::getenv(name);return value?std::atoi(value):0;};
+    if (desktop_cpu_fallback_required() &&
+        (std::getenv("NX_COMPUTE_SEPARATE") || requested_int("NX_SUBMIT_CHUNK_DRAWS")>0 ||
+         (requested_int("NX_PIPELINED")>0 && requested_int("NX_ASYNC_GPU")<=0) ||
+         (std::getenv("NX_CPU_ASYNC") && requested_int("NX_CPU_ASYNC")!=1))) {
+        CATHERINE_ERROR("Renderer compatibility", "Incompatible experimental compute/submission settings were overridden to keep CPU skinning and morph fallback available");
+    }
+    const bool initialized = try_gpu_candidates(gpus, preferred, [&](VkPhysicalDevice candidate) {
+    g_physical = candidate;
+    g_device = VK_NULL_HANDLE;
+    g_descriptor_bytes = false;
     VkPhysicalDeviceProperties props{};
     p_vkGetPhysicalDeviceProperties(g_physical, &props);
+    char diagnostic_gpu[1536];
+    std::snprintf(diagnostic_gpu,sizeof diagnostic_gpu,
+        "%s; vendor 0x%x device 0x%x; Vulkan %u.%u.%u; driver raw 0x%08x",
+        props.deviceName,props.vendorID,props.deviceID,VK_API_VERSION_MAJOR(props.apiVersion),
+        VK_API_VERSION_MINOR(props.apiVersion),VK_API_VERSION_PATCH(props.apiVersion),props.driverVersion);
+    // NVIDIA documents its own packed version encoding. Other vendors retain
+    // their exact raw ID and the human-readable Vulkan driver properties below.
+    if(props.vendorID==0x10de){
+        const size_t used=std::strlen(diagnostic_gpu);
+        std::snprintf(diagnostic_gpu+used,sizeof diagnostic_gpu-used,"; NVIDIA driver %u.%u.%u.%u",
+            props.driverVersion>>22,(props.driverVersion>>14)&255,(props.driverVersion>>6)&255,props.driverVersion&63);
+    }
+    catherine_error_gpu(diagnostic_gpu);
+    std::snprintf(catherine::profile::device,sizeof catherine::profile::device,"%s",diagnostic_gpu);
+    catherine::profile::driver_info[0]=0;
     p_vkGetPhysicalDeviceMemoryProperties(g_physical, &g_memory);
-
-    g_gipa = reinterpret_cast<void*>(gipa);
+    catherine::profile::local_heap=0;
+    for(uint32_t i=0;i<g_memory.memoryHeapCount;++i)
+        if(g_memory.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            catherine::profile::local_heap+=g_memory.memoryHeaps[i].size;
+    if (props.apiVersion < VK_API_VERSION_1_3) {
+        CATHERINE_ERROR("Renderer", "GPU %s lacks required Vulkan 1.3; trying another adapter", props.deviceName);
+        return false;
+    }
     if (!make_surface()) return false;
 
     p_vkGetPhysicalDeviceQueueFamilyProperties(g_physical, &n, nullptr);
@@ -170,12 +224,13 @@ bool init() {
     for (uint32_t k = 0; k < n; k++) {
         VkBool32 present = VK_FALSE;
         p_vkGetPhysicalDeviceSurfaceSupportKHR(g_physical, k, g_surface, &present);
-        if ((families[k].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) {
+        if ((families[k].queueFlags & (VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT) && present) {
             g_family = k;
             break;
         }
     }
     if (g_family == UINT32_MAX) {
+        CATHERINE_ERROR("Renderer", "No queue supports both graphics and presentation");
         log("nvn/vk: no graphics + present queue");
         return false;
     }
@@ -183,7 +238,26 @@ bool init() {
     p_vkEnumerateDeviceExtensionProperties(g_physical, nullptr, &n, nullptr);
     std::vector<VkExtensionProperties> dext(n);
     p_vkEnumerateDeviceExtensionProperties(g_physical, nullptr, &n, dext.data());
+    if(props.apiVersion>=VK_API_VERSION_1_2||has_extension(dext,VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)){
+        auto get_properties=reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(gipa(g_instance,"vkGetPhysicalDeviceProperties2"));
+        if(get_properties){
+            VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+            VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};properties.pNext=&driver;
+            get_properties(g_physical,&properties);
+            char complete[2048];std::snprintf(complete,sizeof complete,"%s; driver %s; %s",diagnostic_gpu,driver.driverName,driver.driverInfo);
+            catherine_error_gpu(complete);
+            std::snprintf(catherine::profile::driver_info,sizeof catherine::profile::driver_info,"%s %s",driver.driverName,driver.driverInfo);
+        }
+    }
+    if (!has_extension(dext,VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+        CATHERINE_ERROR("Renderer", "GPU %s has no swapchain support; trying another adapter",props.deviceName);
+        return false;
+    }
     std::vector<const char*> dexts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+#ifdef _WIN32
+    g_exclusive.enabled=g_surface_capabilities2&&has_extension(dext,VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
+    if(g_exclusive.enabled)dexts.push_back(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
+#endif
     // Features: everything core the GPU has, dynamic rendering (1.3), 8-bit indices (NVN has them), clip-space
     // depth -1..1 (NVN's default depth mode, what Wonder uses), and on MoltenVK the portability subset's own
     // features, which must be enabled to be used.
@@ -236,6 +310,10 @@ bool init() {
         db.pNext = &bda;
     }
     p_vkGetPhysicalDeviceFeatures2(g_physical, &features);
+    if (!f13.dynamicRendering) {
+        CATHERINE_ERROR("Renderer", "GPU %s has no dynamic rendering support; trying another adapter",props.deviceName);
+        return false;
+    }
     if (want_db) {
         VkPhysicalDeviceProperties2 more{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &g_descriptor_props};
         p_vkGetPhysicalDeviceProperties2(g_physical, &more);
@@ -298,7 +376,44 @@ bool init() {
         log("nvn/vk: descriptor buffer device setup failed, using descriptor sets");
         device_result = p_create_device(g_physical, &dci, nullptr, &g_device);
     }
-    if (!check(device_result, "vkCreateDevice")) return false;
+#ifdef _WIN32
+    if(device_result!=VK_SUCCESS&&g_exclusive.enabled){
+        dexts.erase(std::remove_if(dexts.begin(),dexts.end(),[](const char* name){return !std::strcmp(name,VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);}),dexts.end());
+        dci.enabledExtensionCount=uint32_t(dexts.size());dci.ppEnabledExtensionNames=dexts.data();g_exclusive.enabled=false;
+        device_result=p_create_device(g_physical,&dci,nullptr,&g_device);
+    }
+#endif
+    if (device_result != VK_SUCCESS) {
+        CATHERINE_ERROR("Renderer", "GPU %s logical device initialization failed (VkResult %d); trying another adapter",props.deviceName,int(device_result));
+        g_device = VK_NULL_HANDLE;
+        return false;
+    }
+    // Resolve device commands once through the active device, retaining loader
+    // fallbacks for instance commands and commands this device does not expose.
+    // These entry points still include enabled Vulkan layers.
+    {
+        static const bool direct=[] {const char*p=std::getenv("CATHERINE_VK_DEVICE_ENTRY");return !p||std::strcmp(p,"0");}();
+        auto gdpa=reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(g_instance,"vkGetDeviceProcAddr"));
+        if(direct&&gdpa){
+            for(size_t k=0;k<g_entry_count;++k)
+                if(auto p=gipa(g_instance,g_entries[k].name))*g_entries[k].pfn=p;
+            size_t replaced=0;
+            for(size_t k=0;k<g_entry_count;++k)
+                if(auto p=gdpa(g_device,g_entries[k].name)){*g_entries[k].pfn=p;++replaced;}
+            log("nvn/vk: %zu device commands use device entry points",replaced);
+        }
+    }
+#ifdef _WIN32
+    if(g_exclusive.enabled){
+        auto gdpa=reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(g_instance,"vkGetDeviceProcAddr"));
+        g_exclusive.capabilities=reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR>(gipa(g_instance,"vkGetPhysicalDeviceSurfaceCapabilities2KHR"));
+        g_exclusive.present_modes=reinterpret_cast<PFN_vkGetPhysicalDeviceSurfacePresentModes2EXT>(gipa(g_instance,"vkGetPhysicalDeviceSurfacePresentModes2EXT"));
+        if(gdpa){
+            g_exclusive.acquire=reinterpret_cast<PFN_vkAcquireFullScreenExclusiveModeEXT>(gdpa(g_device,"vkAcquireFullScreenExclusiveModeEXT"));
+            g_exclusive.release=reinterpret_cast<PFN_vkReleaseFullScreenExclusiveModeEXT>(gdpa(g_device,"vkReleaseFullScreenExclusiveModeEXT"));
+        }
+    }
+#endif
     init_msaa_caps();
     p_vkGetDeviceQueue(g_device, g_family, 0, &g_queue);
 
@@ -334,9 +449,13 @@ bool init() {
     }
     log("nvn/vk: %s, Vulkan %u.%u, queue family %u", props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion),
         VK_API_VERSION_MINOR(props.apiVersion), g_family);
+    catherine::render_status::initialized.store(true,std::memory_order_release);
     g_failed = false;
     g_ready = true;
     return true;
+    });
+    if (!initialized) CATHERINE_ERROR("Renderer", "No Vulkan adapter could initialize the required renderer capabilities");
+    return initialized;
 }
 
 // The window's surface, and the swapchain format from what the surface offers: B8G8R8A8_UNORM (the Mac), else
@@ -375,6 +494,10 @@ void release_swapchain() {
     if (async_gpu()) frame_wait_all();
     p_vkDeviceWaitIdle(g_device);
     present_pass_release();
+#ifdef _WIN32
+    g_exclusive.relinquish(g_device,g_swapchain);
+    g_exclusive.created=false;
+#endif
     p_vkDestroySwapchainKHR(g_device, g_swapchain, nullptr);
     g_swapchain = VK_NULL_HANDLE;
     for (VkSemaphore semaphore : g_present_ready)
@@ -382,10 +505,13 @@ void release_swapchain() {
     g_present_ready.clear();
 }
 
-bool make_swapchain() {
+bool make_swapchain(bool borderless_fallback=false) {
     release_swapchain();
     VkSurfaceCapabilitiesKHR caps{};
     p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps);
+#ifdef _WIN32
+    g_exclusive.prepare(g_physical,g_surface,static_cast<HWND>(g_window),caps,!borderless_fallback&&IsWindowVisible(static_cast<HWND>(g_window)));
+#endif
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == UINT32_MAX) {
         uint32_t w = 0, h = 0;
@@ -395,7 +521,7 @@ bool make_swapchain() {
     if (!extent.width || !extent.height) return false;  // minimized
     VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     ci.surface = g_surface;
-    const auto settings = catherine::host_settings();
+    const auto settings = catherine::active_graphics_settings();
     ci.minImageCount = std::max(caps.minImageCount, settings.triple_buffering ? 3u : 2u);
     if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
     ci.imageFormat = g_sc_format;
@@ -434,8 +560,14 @@ bool make_swapchain() {
     // The existing NX_FIFO diagnostic override still forces FIFO.
     ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     uint32_t modes_n = 0;
+#ifdef _WIN32
+    if(!g_exclusive.modes(g_physical,g_surface,&modes_n,nullptr))
+#endif
     p_vkGetPhysicalDeviceSurfacePresentModesKHR(g_physical, g_surface, &modes_n, nullptr);
     std::vector<VkPresentModeKHR> modes(modes_n);
+#ifdef _WIN32
+    if(!g_exclusive.modes(g_physical,g_surface,&modes_n,modes.data()))
+#endif
     p_vkGetPhysicalDeviceSurfacePresentModesKHR(g_physical, g_surface, &modes_n, modes.data());
     auto has = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
     if (!settings.vsync && !std::getenv("NX_FIFO")) {
@@ -449,7 +581,18 @@ bool make_swapchain() {
         ci.presentMode <= 3 ? mode_names[ci.presentMode] : "?", modes_n,
         settings.vsync ? "true" : "false", settings.triple_buffering ? "true" : "false", ci.minImageCount);
     ci.clipped = VK_TRUE;
-    if (!check(p_vkCreateSwapchainKHR(g_device, &ci, nullptr, &g_swapchain), "vkCreateSwapchainKHR")) return false;
+#ifdef _WIN32
+    g_exclusive.configure(ci);
+#endif
+    const VkResult made=p_vkCreateSwapchainKHR(g_device, &ci, nullptr, &g_swapchain);
+#ifdef _WIN32
+    if(made!=VK_SUCCESS&&g_exclusive.created){
+        g_exclusive.fail("exclusive swapchain creation",made);
+        return make_swapchain(true);
+    }
+#endif
+    if (!check(made, "vkCreateSwapchainKHR")) return false;
+    g_sc_presentation=unsigned(settings.vsync)|(unsigned(settings.triple_buffering)<<1);
     uint32_t n = 0;
     p_vkGetSwapchainImagesKHR(g_device, g_swapchain, &n, nullptr);
     g_sc_images.resize(n);
@@ -470,6 +613,7 @@ bool make_swapchain() {
         log("nvn/vk: present pass failed: swapchain made again for the blit");
         return make_swapchain();
     }
+    catherine::render_status::window_extent.store((uint64_t(extent.width)<<32)|extent.height,std::memory_order_release);
     log("nvn/vk: swapchain %ux%u, %u images, transform %u, %s", extent.width, extent.height, n,
         unsigned(ci.preTransform), drawn ? "drawn by the present pass" : "blitted");
     return true;
@@ -600,6 +744,10 @@ bool begin(bool replay = false) {
 struct Timing {
     uint64_t submits = 0, replay_ns = 0, encode_ns = 0, fence_ns = 0, submit_ns = 0, present_ns = 0, upload_bytes = 0;
 } g_timing;
+static catherine::profile::Counters profile_counters() {
+    const auto& t=g_timing;
+    return {t.replay_ns,t.encode_ns,t.fence_ns,t.present_ns,t.upload_bytes,t.submits};
+}
 
 void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
     replay::written_wait_async_skin_jobs(); // synchronous submits/presents/debug submissions
@@ -645,6 +793,9 @@ void log_timing(uint64_t frames) {
         double(t.upload_bytes) / 1e6 / double(frames));
     frame_log(frames);
     creation_log(frames);  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
+    // Rebase the previous sample across the log counter reset (unsigned deltas).
+    auto& previous=catherine::profile::recorder.previous;
+    previous=previous-profile_counters();
     g_timing = {};
 }
 
@@ -700,7 +851,6 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
         g_cb = k == split_after && k + 1 < lists.size() ? frame_split(g_cb) : frame_cb(g_cb);
     }
     draw_end_rendering(g_cb);
-    replay::native_skin_flush_readbacks(g_cb);
     const FrameTimes f1 = frame_times();  // the first part's submit and ring waits are not replay time
     g_timing.submits++;
     g_timing.replay_ns += plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);
@@ -723,6 +873,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
 // frame dump is due: the empty submit was a Metal command buffer and a fence wait per frame.
 void present_headless(uint64_t texture) {
     (void)present_pass_wanted(); // Pump in-game picker input even without a requested frame dump.
+    screenshot_prepare_frame();
     GpuImage* src = image_of(texture);  // made here if new, as before (the targets rendered into it share it, #44)
     static uint64_t presents = 0;
     presents++;
@@ -744,7 +895,7 @@ void present_headless(uint64_t texture) {
             frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, {}, dump);  // a dumped frame is waited for
         else
             end_and_wait(VK_NULL_HANDLE, VK_NULL_HANDLE);
-        if (dump) frame_dump_write(*shown, presents);
+        if (dump) {present_post_aa_timing();frame_dump_write(*shown, presents);debug_snapshots_write();}
     }
     debug_dump_textures(presents);
 }
@@ -830,6 +981,9 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     if (present_thread::on()) {  // perf 2026-11-22: the previous frame's present, and its result
         VkResult previous = VK_SUCCESS;
         if (present_thread::join(previous) && g_swapchain) {
+#ifdef _WIN32
+            if(g_exclusive.lost(previous))previous=VK_SUCCESS;
+#endif
             bool remake = previous == VK_ERROR_OUT_OF_DATE_KHR;
             if (previous == VK_SUBOPTIMAL_KHR) {
                 VkSurfaceCapabilitiesKHR caps{};
@@ -841,10 +995,18 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         }
     }
     PresentTimer timer;
+    const int profiling=catherine::profile::state.load(std::memory_order_relaxed);
+    if(profiling>=catherine::profile::Start && profiling<=catherine::profile::Stop)
+        catherine::profile::recorder.sample(timer.t0,profile_counters(),profiling);
     drain_objects();  // under the GPU lock, as in gpu_submit
     if (!init()) return;
     if (!async_gpu() || pipelined()) free_retired_images(async_gpu() ? frame_completed() : UINT64_MAX);
-    if (plat::headless()) return present_headless(texture);
+    if (plat::headless()) {
+#ifdef _WIN32
+        if(catherine_window_exclusive_requested())g_exclusive.fail("a hidden/headless window cannot acquire a display");
+#endif
+        return present_headless(texture);
+    }
 #ifdef __ANDROID__
     // In the background (sleep, home, lock screen) there is no surface: hold the game here, under the GPU lock, so
     // it pauses as a suspended Switch would instead of playing on unseen. The window comes back new on resume.
@@ -871,18 +1033,32 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         }
     }
 #endif
+    if (g_swapchain && g_sc_presentation!=catherine::requested_presentation_settings())
+        if(!make_swapchain())return;
     if (!g_swapchain && !make_swapchain()) return;
+#ifdef _WIN32
+    if(catherine_window_exclusive_requested()&&!g_exclusive.created&&
+       catherine_window_exclusive_status()==CATHERINE_EXCLUSIVE_PENDING&&
+       IsWindowVisible(static_cast<HWND>(g_window))&&GetForegroundWindow()==static_cast<HWND>(g_window)){
+        if(!make_swapchain())return;
+    }
+    g_exclusive.update(g_device,g_swapchain,GetForegroundWindow()==static_cast<HWND>(g_window));
+#endif
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
     const uint64_t ps_acq = perf22::start();
     VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
     perf22::add(perf22::PrAcquire, ps_acq);
     const uint64_t ps_rec = perf22::start();
+#ifdef _WIN32
+    if(g_exclusive.lost(r))return;
+#endif
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         make_swapchain();
         return;
     }
     if (!check(r, "vkAcquireNextImageKHR") || !begin()) return;
+    screenshot_prepare_frame();
     GpuImage* src = image_of(texture);
     GpuImage dst;
     dst.image = g_sc_images[index];
@@ -910,7 +1086,24 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
             crop[1] + crop[3] <= int32_t(src->height))  // nvnWindowSetCrop
             blit.srcOffsets[0] = {crop[0], crop[1], 0}, blit.srcOffsets[1] = {crop[0] + crop[2], crop[1] + crop[3], 1};
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        blit.dstOffsets[1] = {int32_t(g_sc_extent.width), int32_t(g_sc_extent.height), 1};
+        const auto picture=catherine::ultrawide::fit_picture(g_sc_extent.width,g_sc_extent.height,
+            unsigned(blit.srcOffsets[1].x-blit.srcOffsets[0].x),
+            unsigned(blit.srcOffsets[1].y-blit.srcOffsets[0].y));
+        if(picture.width!=g_sc_extent.width || picture.height!=g_sc_extent.height) {
+            VkClearColorValue black{{0,0,0,1}};
+            VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+            p_vkCmdClearColorImage(g_cb,dst.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&black,1,&range);
+            // The clear and blit both write the swapchain image.
+            VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            barrier.srcAccessMask=barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.oldLayout=barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            barrier.image=dst.image;barrier.subresourceRange=range;
+            p_vkCmdPipelineBarrier(g_cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0,0,nullptr,0,nullptr,1,&barrier);
+        }
+        blit.dstOffsets[0]={int32_t(picture.x),int32_t(picture.y),0};
+        blit.dstOffsets[1]={int32_t(picture.x+picture.width),int32_t(picture.y+picture.height),1};
         p_vkCmdBlitImage(g_cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image,
                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
     }
@@ -926,9 +1119,11 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     }
     frame_sig_flush(presents);
     const bool due = frame_dump_due(presents);
-    bool dump = src && due;
-    if (dump) transition(g_cb, *src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);  // the present pass left it sampled
-    dump = dump && frame_dump_record(g_cb, *src);
+    const bool photo=src&&screenshot_capture_due(*src);
+    GpuImage* readback=photo?present_pass_clean_source(src):src;
+    bool dump=readback&&(due||photo);
+    if(dump)transition(g_cb,*readback,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    dump=dump&&frame_dump_record(g_cb,*readback);
     VkSemaphore rendered = g_present_ready[index];
     perf22::add(perf22::PrRecord, ps_rec);
     const uint64_t ps_sub = perf22::start();
@@ -936,7 +1131,8 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         frame_submit(acquired, rendered, {}, dump);
     else
         end_and_wait(acquired, rendered);
-    if (dump) frame_dump_write(*src, presents);
+    if(dump&&due)frame_dump_write(*readback,presents);
+    if(photo){if(dump)screenshot_write(*readback);else screenshot_capture_failed();}
     if (due) debug_dump_textures(presents);
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
@@ -961,6 +1157,9 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     // SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
     // the swapchain's transform is not the display's (a Galaxy S23 did for Hades), a rebuild per frame.
     bool remake = r == VK_ERROR_OUT_OF_DATE_KHR;
+#ifdef _WIN32
+    if(g_exclusive.lost(r))return;
+#endif
     if (r == VK_SUBOPTIMAL_KHR) {  // compared with what the swapchain was made from (its extent may be turned)
         VkSurfaceCapabilitiesKHR caps{};
         p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps);
