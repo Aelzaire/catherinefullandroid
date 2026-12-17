@@ -44,6 +44,18 @@ PC options menu, local co-op, updated tutorials), plus:
 
 ## Changelog
 
+### v0.5.1: audio fixes
+- **Less audio delay.** Some phones (for example the Poco M8 5G) refused Android's low-latency audio path, which
+  added well over 100 ms between an action and its sound. The game now asks for audio the same way emulators do, so
+  those phones get the fast path too. Phones that already had it are unchanged.
+- **No more crackling or choppy audio on phones with large audio buffers.** The game now feeds audio at a steady
+  rate and keeps a small reserve sized to the phone.
+- **Audio adapts when the output changes**, for example when headphones or Bluetooth connect mid-game.
+- **Fixed a crash in the Stray Sheep** that could happen on some devices (seen on the AYN Thor).
+- The log now reports the audio delay, to help with bug reports.
+
+Thanks to everyone who sent logs and videos.
+
 ### v0.5
 > **Experimental:** the Japanese, Chinese/Korean and update-free Western versions haven't been tested on a device
 > yet. If you play one of them, please let us know how it goes, working or not, in the
