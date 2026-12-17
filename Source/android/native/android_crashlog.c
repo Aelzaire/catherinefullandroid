@@ -43,6 +43,16 @@ void catherine_android_log_init(const char *dir) {
     dup2(log_fd, 2); dup2(log_fd, 1);
     setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
     __android_log_print(ANDROID_LOG_INFO, "Catherine", "logging to %s", path);
+    /* Why Android ended the previous run (written by the launcher, LauncherActivity.recordLastExit). */
+    snprintf(path, sizeof path, "%s/catherine-last-exit.txt", dir);
+    {
+        int in = open(path, O_RDONLY | O_CLOEXEC);
+        if (in >= 0) {
+            char buf[8192]; ssize_t n;
+            while ((n = read(in, buf, sizeof buf)) > 0) (void)!write(log_fd, buf, (size_t)n);
+            close(in); unlink(path);
+        }
+    }
     const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; ++i) {
         struct sigaction sa; memset(&sa, 0, sizeof sa);

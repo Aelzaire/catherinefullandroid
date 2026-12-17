@@ -1,6 +1,8 @@
 package com.catherine.port;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -40,8 +42,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -73,6 +78,8 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        installJavaCrashLog(this);
+        recordLastExit();
         checkLastLaunch();
 
         FrameLayout root = new FrameLayout(this);
@@ -274,6 +281,85 @@ public class LauncherActivity extends Activity {
     File saveFile() {
         File d = dataDir();
         return d == null ? null : new File(d, "save.dat");
+    }
+
+    static boolean javaCrashLogInstalled;
+
+    // A Java exception ends the process without a native backtrace: append it to the game's log first.
+    static void installJavaCrashLog(Context c) {
+        if (javaCrashLogInstalled) return;
+        final File d = c.getExternalFilesDir(null);
+        if (d == null) return;
+        javaCrashLogInstalled = true;
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread t, Throwable e) {
+                try (OutputStream out = new FileOutputStream(new File(d, "catherine-log.txt"), true)) {
+                    StringWriter w = new StringWriter();
+                    e.printStackTrace(new PrintWriter(w));
+                    out.write(("\n*** Java exception in thread " + t.getName() + "\n" + w + "\n").getBytes("UTF-8"));
+                } catch (Throwable ignored) {
+                }
+                if (previous != null) previous.uncaughtException(t, e);
+            }
+        });
+    }
+
+    static String exitReason(int r) {
+        switch (r) {
+            case 1: return "the game closed itself";
+            case 2: return "stopped by a signal";
+            case 3: return "closed by Android for low memory";
+            case 4: return "Java crash";
+            case 5: return "native crash";
+            case 6: return "not responding (ANR)";
+            case 7: return "failed to start";
+            case 9: return "closed for using too many resources";
+            case 10: return "closed by the user";
+            case 11: return "stopped by the user";
+            case 13: return "closed by Android (other)";
+            case 14: return "frozen by Android";
+            default: return "reason " + r;
+        }
+    }
+
+    // Why Android ended the previous run (Android 11+): written to catherine-last-exit.txt, which the game copies to
+    // the top of its next log. A crash the game could not record itself (a freeze, a kill) shows up here.
+    void recordLastExit() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        File d = dataDir();
+        if (d == null) return;
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
+            if (list == null || list.isEmpty()) return;
+            ApplicationExitInfo x = list.get(0);
+            SharedPreferences p = prefs();
+            if (p.getLong("last_exit_seen", 0) == x.getTimestamp()) return;
+            p.edit().putLong("last_exit_seen", x.getTimestamp()).apply();
+            StringBuilder s = new StringBuilder();
+            s.append("Previous run ended: ").append(exitReason(x.getReason()))
+             .append(" (status ").append(x.getStatus()).append(") at ").append(new Date(x.getTimestamp()))
+             .append(", importance ").append(x.getImportance())
+             .append(", memory ").append(x.getPss() / 1024).append(" MB PSS, ").append(x.getRss() / 1024).append(" MB RSS\n");
+            if (x.getDescription() != null) s.append("  ").append(x.getDescription()).append('\n');
+            if (x.getReason() == ApplicationExitInfo.REASON_ANR) {
+                try (InputStream in = x.getTraceInputStream()) {
+                    if (in != null) {
+                        ByteArrayOutputStream b = new ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while (b.size() < 400000 && (n = in.read(buf)) > 0) b.write(buf, 0, n);
+                        s.append("--- ANR trace ---\n").append(b.toString("UTF-8")).append("\n--- end of ANR trace ---\n");
+                    }
+                }
+            }
+            try (OutputStream out = new FileOutputStream(new File(d, "catherine-last-exit.txt"))) {
+                out.write(s.toString().getBytes("UTF-8"));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     // The game writes .launch-ok once it has opened the game files. A launch that never got there pauses the
