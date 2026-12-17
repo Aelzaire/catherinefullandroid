@@ -2,7 +2,7 @@
 
 // Options keep their own indices; section headings never enter navigation.
 static inline unsigned pc_graphics_group(unsigned row) {
-    return row < 7 ? 0 : 1;
+    return row < PC_GRAPHICS_FIRST_GROUP_ROWS ? 0 : 1;
 }
 static inline int pc_graphics_group_start(unsigned row) {
     return row == 0 || pc_graphics_group(row) != pc_graphics_group(row - 1);

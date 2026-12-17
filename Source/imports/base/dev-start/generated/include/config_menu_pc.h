@@ -130,12 +130,18 @@ enum CatherineConfigPcInput {
 
 #if defined(__ANDROID__)
 // Android is always fullscreen at the panel's resolution: Display Mode and Resolution rows are hidden, and the
-// Advanced (graphics) tab is skipped.
+// Advanced (graphics) tab hides Supersampling (too heavy for a phone GPU).
 #define PC_DISPLAY_ROW_COUNT 3u
 #else
 #define PC_DISPLAY_ROW_COUNT ((unsigned)PC_DISPLAY_ROWS)
 #endif
-enum { PC_VISIBLE_DISPLAY = PC_DISPLAY_ROW_COUNT, PC_VISIBLE_BINDINGS = 1, PC_TEXT_SLOTS = 80, PC_GRAPHICS_ROWS = 12, PC_VISIBLE_GRAPHICS = 6 };
+enum { PC_VISIBLE_DISPLAY = PC_DISPLAY_ROW_COUNT, PC_VISIBLE_BINDINGS = 1, PC_TEXT_SLOTS = 80,
+#if defined(__ANDROID__)
+       PC_GRAPHICS_ROWS = 11, PC_GRAPHICS_FIRST_GROUP_ROWS = 6,
+#else
+       PC_GRAPHICS_ROWS = 12, PC_GRAPHICS_FIRST_GROUP_ROWS = 7,
+#endif
+       PC_VISIBLE_GRAPHICS = 6 };
 #include "pc_advanced_layout.h"
 
 static struct {
@@ -189,11 +195,7 @@ static inline unsigned catherine_config_pc_added_rows(uint64_t menu, unsigned ta
     if (LD32(menu + 4) >= 6) return 0;
     if (tab == CATHERINE_CONFIG_GAME) return 0;
     if (tab == CATHERINE_CONFIG_DISPLAY) return PC_DISPLAY_ROW_COUNT;
-#if defined(__ANDROID__)
-    if (tab == CATHERINE_CONFIG_ADVANCED_DISPLAY) return 0;
-#else
     if (tab == CATHERINE_CONFIG_ADVANCED_DISPLAY) return PC_GRAPHICS_ROWS;
-#endif
     if (tab == CATHERINE_CONFIG_AUDIO) return catherine_config_pc_subtitles_visible(menu) ? 6 : 0;
     return tab == CATHERINE_CONFIG_CONTROL && LD32(menu + 4) < 6 ? 3 : 0;
 }
@@ -202,7 +204,10 @@ static inline int pc_config_graphics_page(unsigned tab) {
     return tab==CATHERINE_CONFIG_DISPLAY||tab==CATHERINE_CONFIG_ADVANCED_DISPLAY;
 }
 static inline unsigned pc_config_graphics_field(unsigned tab,unsigned row) {
-    static const unsigned fields[]={PC_ANISOTROPIC_FILTERING,PC_AA,PC_INTERNAL_RESOLUTION,PC_SUPERSAMPLING,
+    static const unsigned fields[]={PC_ANISOTROPIC_FILTERING,PC_AA,PC_INTERNAL_RESOLUTION,
+#if !defined(__ANDROID__)
+        PC_SUPERSAMPLING,
+#endif
         PC_DOF_QUALITY,PC_SHADOW_RESOLUTION,PC_SHADOW_FILTERING,PC_DISTORTION_FILTER,PC_MOVIES,PC_CLASSIC_FONT,PC_SKIP_INTRO,PC_DISABLE_CUTSCENE_WATERMARK};
 #if defined(__ANDROID__)
     if(tab!=CATHERINE_CONFIG_ADVANCED_DISPLAY)return row==1?PC_VSYNC:row==2?PC_FPS_COUNTER:row;
@@ -380,9 +385,6 @@ static inline unsigned pc_config_next_tab(uint64_t menu,unsigned current,int ste
     unsigned at=0;while(at<5&&order[at]!=current)++at;if(at==5)at=0;
     for(unsigned i=0;i<5;++i){
         at=(at+5+(step<0?-1:1))%5;const unsigned next=order[at];
-#if defined(__ANDROID__)
-        if(next==CATHERINE_CONFIG_ADVANCED_DISPLAY)continue;
-#endif
         if(next==CATHERINE_CONFIG_ADVANCED_DISPLAY||catherine_config_pc_row_count(menu,next)||catherine_config_pc_added_rows(menu,next))return next;
     }
     return current;
@@ -2128,7 +2130,11 @@ static inline void catherine_config_pc_draw(Cpu *c, uint64_t menu) {
 #else
     static const unsigned display_choices[]={0,1,2,4,13};
 #endif
+#if defined(__ANDROID__)
+    static const unsigned graphics_choices[]={9,3,6,10,7,8,11,5,14,15,16};
+#else
     static const unsigned graphics_choices[]={9,3,6,12,10,7,8,11,5,14,15,16};
+#endif
     static const char *const values[][7]={
         {"Auto","30 FPS","40 FPS","60 FPS","120 FPS","240 FPS","Unlimited"},
         {"Windowed","Borderless","Exclusive Fullscreen"},{"Auto","720p","1080p","1440p","2160p","Desktop"},
