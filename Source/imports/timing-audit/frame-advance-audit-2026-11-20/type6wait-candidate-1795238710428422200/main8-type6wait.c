@@ -2263,6 +2263,9 @@ L_70001431dc:;
     { uint64_t ea = x20 + 0x654ull; uint64_t v = LD32(ea); c->x[10] = (uint64_t)(v); }
     (void)(fsub32(&F, (uint32_t)x9, (uint32_t)((uint32_t)c->x[10])));
     if (fc_sub32(&F, CC_LE)) { goto L_7000143218; }
+    // Climb age 5 spans multiple renders. Award the full rise only when
+    // the action clock advances, matching f_7000138f80 for either player.
+    if (catherine_native_walk_actor(x20) && !catherine_timing_tick()) goto L_7000143218;
     { uint64_t ea = x20 + 0x248ull; uint64_t v = LD32(ea); x9 = (uint64_t)(v); }
     x8 = (uint32_t)((uint32_t)x9 + (uint32_t)x8);
     { uint64_t ea = x20 + 0x248ull; ST32(ea, (uint32_t)x8); }

@@ -1,4 +1,5 @@
 #pragma once
+#include "asian_guest_captions.h"
 // Included after the common immutable-resource cache and regional indices.
 namespace catherine::asian_language {
 using namespace catherine::live_language;
@@ -77,6 +78,12 @@ inline uint64_t raw_text(uint64_t raw){
  const auto& row=catherine_asian_raw_texts[key->row];const unsigned language=selected();auto& cache=raw_texts();std::lock_guard lock(cache.mutex);const auto* data=cache.read(row.asset[language]);
  if(!data||uint64_t(row.offset[language])+2ull*row.words[language]>data->size())return 0;
  return uint64_t(uintptr_t(data->data()+row.offset[language]));
+ }
+ // These tables are available after the game has relocated the Asian installation.
+ static const bool regional=asset_pak_contains("regional/asian-text.bin")!=0;
+ if(regional){
+  static const GuestCaptions captions;
+  return captions.lookup(raw,words-1,selected()!=0);
  }
  // Native literals must never fall through to our added-options catalog.
  return 0;
