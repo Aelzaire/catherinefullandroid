@@ -212,7 +212,9 @@ void update_window_title(uint64_t now) {
     const unsigned refills=audio_refills.exchange(0,std::memory_order_relaxed);
     if (fps < limit - 3 || !limit || underruns || refills) std::fprintf(stderr,"perf: %.1f FPS (%s) audio underruns %u refills %u\n",fps,area.c_str(),underruns,refills);
     static unsigned memory_report=0;
-    if (++memory_report%10==1) {  // every ~10 s: what the game uses and what the phone has left (low-memory kills)
+    ++memory_report;
+    if (memory_report<=60 || memory_report%10==1) {  // every second for the first minute, then every ~10 s: what the
+                                                      // game uses and what the phone has left (low-memory kills)
         long pages=0,resident=0,available=-1,total=-1,swap=-1;
         if (FILE* f=std::fopen("/proc/self/statm","r")) {if(std::fscanf(f,"%ld %ld",&pages,&resident)!=2)resident=0;std::fclose(f);}
         if (FILE* f=std::fopen("/proc/meminfo","r")) {

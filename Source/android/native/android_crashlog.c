@@ -53,6 +53,15 @@ void catherine_android_log_init(const char *dir) {
             close(in); unlink(path);
         }
     }
+    { /* memory at start: what the phone has free before the game loads anything */
+        long total = -1, available = -1; char line[128];
+        FILE *f = fopen("/proc/meminfo", "r");
+        if (f) {
+            while (fgets(line, sizeof line, f)) { sscanf(line, "MemTotal: %ld", &total); sscanf(line, "MemAvailable: %ld", &available); }
+            fclose(f);
+            fprintf(stderr, "Memory at start: phone has %ld MB available of %ld MB\n", available / 1024, total / 1024);
+        }
+    }
     const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; ++i) {
         struct sigaction sa; memset(&sa, 0, sizeof sa);
