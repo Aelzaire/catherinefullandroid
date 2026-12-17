@@ -627,6 +627,11 @@ extern "C" int catherine_linux_run(int (*guest)()) {
     constexpr int display=0;
     const auto client=window_client_size(display,config.window_height);
     const int position=SDL_WINDOWPOS_CENTERED_DISPLAY(display);
+#if defined(__ANDROID__)
+    // A resizable window without this hint makes SDL request FULL_USER, which overrides the manifest's landscape
+    // lock and follows a portrait rotation lock. Landscape only, either way up.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS,"LandscapeLeft LandscapeRight");
+#endif
     window=SDL_CreateWindow(nx::game::kInfo.title,position,position,
         client.width,client.height,SDL_WINDOW_VULKAN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|
         (hidden?SDL_WINDOW_HIDDEN:fullscreen?(config.exclusive_fullscreen?SDL_WINDOW_FULLSCREEN:SDL_WINDOW_FULLSCREEN_DESKTOP):SDL_WINDOW_SHOWN));
