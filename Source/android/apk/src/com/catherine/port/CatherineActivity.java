@@ -225,6 +225,7 @@ public class CatherineActivity extends SDLActivity {
         super.onPause();
         if (vibrator != null) vibrator.cancel();
         if (touch != null) touch.releaseAll();
+        SaveMirror.syncInBackground(this);  // copy the save outside the app's folder (survives an uninstall)
     }
 
     // ---- menu ----

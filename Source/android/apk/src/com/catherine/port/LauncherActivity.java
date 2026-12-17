@@ -344,11 +344,14 @@ public class LauncherActivity extends Activity {
             autoNote.setVisibility(View.GONE);
         }
 
+        String restored = SaveMirror.sync(this);  // keeps a copy in Documents that survives an uninstall
         File save = saveFile();
         boolean hasSave = save != null && save.isFile();
         exportSave.setEnabled(hasSave);
-        saveInfo.setText(hasSave ? "Save from " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                .format(new Date(save.lastModified())) : "No save yet. Import a Switch save (system_dat) to continue one.");
+        saveInfo.setText((hasSave ? "Save from " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(new Date(save.lastModified())) : "No save yet. Import a Switch save (system_dat) to continue one.")
+                + (restored != null ? "\n" + restored : SaveMirror.available() && hasSave
+                   ? "\nA copy is kept in Documents/" + SaveMirror.FOLDER + "." : ""));
         (play.isEnabled() ? play : choose).requestFocus();
     }
 
