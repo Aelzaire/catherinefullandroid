@@ -21,7 +21,7 @@ own Switch.
 Everything from the PC port (60 FPS, native gameplay movement, animation and cameras, 21:9 ultrawide, the in-game
 PC options menu, local co-op, updated tutorials), plus:
 
-- **Play from your own XCI or NSP files.** Pick the game and the 1.0.1 update with your console's `prod.keys`. They
+- **Play from your own XCI or NSP files.** Pick the game (and the optional update) with your console's `prod.keys`. They
   are read where they are, decrypted on the fly. Nothing is extracted or copied. An extracted game folder works too.
 - **Shaders translated on the device** the first time you play, in the background, then cached.
 - **Switch-layout controls** for handhelds like the Thor (A right, B bottom, X top, Y left), with prompts that match
@@ -35,10 +35,18 @@ PC options menu, local co-op, updated tutorials), plus:
 - Sleep/wake and app switching keep the game running.
 - **Fills wide phone screens.** The picture matches the screen's shape up to 21:9. Wider screens get thin side bars.
 - **On-screen touch controls** that show when no controller is connected, with an editor to move and resize them.
+- **Western, Japanese and Chinese/Korean releases**, found automatically from the game files. The Western release
+  works with or without the 1.0.1 update.
 - **Saves survive an uninstall.** A copy is kept in `Documents/Catherine Full Body`, and it is restored automatically
   after a reinstall.
 
 ## Changelog
+
+### v0.5
+- **More game versions.** The Western release now works with or without the 1.0.1 update, and the Japanese and
+  Chinese/Korean releases work too, the same versions the PC port supports. The game finds the region by itself
+  from your files; there's nothing to set.
+- The start screen lists the supported versions, and the update is now optional.
 
 ### v0.4: major update
 Brings in the PC port's 2.0 release, plus Android fixes and new features.
@@ -90,19 +98,17 @@ Galaxy Z Fold 7, 21:9 with the on-screen controls:
 | ![A puzzle stage at 21:9 with the on-screen controls](screenshots/android/fold-ultrawide-puzzle.webp)<br>21:9 gameplay, on-screen controls | ![The on-screen controls over the opening screen](screenshots/android/fold-touch-controls.webp)<br>On-screen controls |
 | ![The on-screen controls editor](screenshots/android/fold-touch-editor.webp)<br>On-screen controls editor | |
 
-## Required game version
+## Supported game versions
 
-Only this exact release works:
+The same versions as the PC port. The region is found automatically from your files.
 
-| | |
+| Release | Update |
 | --- | --- |
-| Game | Catherine: Full Body (Nintendo Switch) |
-| Region | **US release**, title ID `0100BF00112C0000` |
-| Update | **1.0.1** (v131072), update title ID `0100BF00112C0800` |
-| Build ID | `93A79C77DA81F7F15DB021C5C7431EB46863D89C` |
+| **Western** (North America / Europe), title ID `0100BF00112C0000` | Optional: **1.0.1** or 1.0.1a (`0100BF00112C0800`) |
+| **Japanese** | Base game only (updates are ignored) |
+| **Chinese / Korean** | Base game only (updates are ignored) |
 
-Other regions or versions won't load. The start screen shows this too, and if the files don't match it says what's
-wrong.
+Other versions won't load, and the start screen says what's wrong if the files don't match.
 
 ## How to get the game running
 
@@ -110,9 +116,9 @@ wrong.
 
 - An arm64 Android device with Vulkan 1.3 (Android 10 or newer). Around 16 GB of free space for the game files.
 - Your own dump of the game in one of these forms:
-  - **Base game NSP + 1.0.1 update NSP**, or
-  - **an XCI with the 1.0.1 update built in** (an XCI without it needs the update NSP as well), or
-  - **an extracted folder** with `exefs` and `romfs`, the update applied.
+  - **a base game NSP or XCI**, optionally with the 1.0.1 update NSP (Western release only), or
+  - **an XCI with the 1.0.1 update built in**, or
+  - **an extracted folder** with `exefs` and `romfs` (with the update applied, if you use it).
 - **`prod.keys`** from your own console (only for XCI/NSP files), dumped with Lockpick_RCM.
 
 NSZ/XCZ compressed files aren't supported; decompress them to NSP/XCI first.
@@ -128,8 +134,8 @@ NSZ/XCZ compressed files aren't supported; decompress them to NSP/XCI first.
 4. **Allow "All files access"** when asked, then come back to the app. This lets the game read your files where they
    are.
 5. **Pick your files.** The easiest way is **Choose folder** on the folder from step 2: the game, update and keys
-   are filled in from it. You can also pick each file with the Game, Update and Keys buttons. If your XCI has the
-   update built in, the Update button greys out by itself. Tap **Use these files**.
+   are filled in from it. You can also pick each file with the Game, Update and Keys buttons. The update is optional.
+   If your XCI has the update built in, the Update button greys out by itself. Tap **Use these files**.
 6. **Tap Play.** The first start prepares the game (a few seconds) and translates shaders in the background, so the
    first minutes can stutter a little. Later starts are quick.
 
@@ -148,8 +154,8 @@ holding it) before playing. **Export save** writes it back out for your Switch.
 
 | Message | What to do |
 | --- | --- |
-| "These files are not the US Catherine: Full Body" | You have another region. Only the US release works. |
-| "The 1.0.1 update was not found" | Add the update NSP (`0100BF00112C0800`), or use an XCI with the update built in. |
+| "This version of Catherine: Full Body is not supported" | The files are a version the PC port doesn't support either. Check the table above. |
+| "Only an update was found" | Add the base game XCI or NSP as well as the update. |
 | "prod.keys has no ..." | Your keys are older than the game. Dump them again from an up-to-date console. |
 | "personalized ticket" | That NSP's ticket is tied to the console that bought it. Use a dump with a common ticket. |
 | "can't be opened by path" | Pick the file from the device's storage rather than Recent, or use Choose folder. |

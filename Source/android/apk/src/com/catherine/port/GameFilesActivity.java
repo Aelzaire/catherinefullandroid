@@ -23,7 +23,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.Locale;
 
-// "Choose game files": the extracted game folder (exefs/ and romfs/), or the XCI/NSP files and the 1.0.1 update with
+// "Choose game files": the extracted game folder (exefs/ and romfs/), or the XCI/NSP files and the optional update with
 // the console's prod.keys. The XCI/NSP files are read in place by the game (Source/shader_translator_android/Container.cs).
 public class GameFilesActivity extends Activity {
     static final int PICK_FOLDER = 1, PICK_GAME = 2, PICK_UPDATE = 3, PICK_KEYS = 4;
@@ -73,18 +73,18 @@ public class GameFilesActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Theme.card(this, 130));
         card.setPadding((int) dp(18), (int) dp(14), (int) dp(18), (int) dp(14));
-        card.addView(text("You need this exact version of the game:", 14, Theme.MUTED));
-        TextView release = text("Catherine: Full Body (Nintendo Switch)\nUS release, title ID 0100BF00112C0000\nwith the 1.0.1 update (v131072)", 16, Theme.TEXT);
+        card.addView(text("Supported versions of the game:", 14, Theme.MUTED));
+        TextView release = text("Catherine: Full Body (Nintendo Switch)\nWestern release, with or without the 1.0.1 update\nJapanese release\nChinese / Korean release", 16, Theme.TEXT);
         release.setPadding(0, (int) dp(6), 0, (int) dp(8));
         card.addView(release);
-        card.addView(text("Build ID", 12, Theme.MUTED));
+        card.addView(text("Western 1.0.1 build ID", 12, Theme.MUTED));
         TextView build = text(BUILD_ID, 12, Theme.PINK_LIGHT);
         build.setTypeface(Typeface.MONOSPACE);
         build.setTextIsSelectable(false);
         card.addView(build);
-        TextView other = text("Other regions or versions won't load. Use the game and update you dumped from your own Switch, "
-                + "as an extracted folder (exefs and romfs, update applied) or as XCI/NSP files with your console's prod.keys. "
-                + "An XCI with the update built in needs no separate update NSP.", 12, Theme.MUTED);
+        TextView other = text("The game finds the region by itself. Use the game you dumped from your own Switch, as an extracted folder "
+                + "(exefs and romfs) or as XCI/NSP files with your console's prod.keys. The update is optional and only "
+                + "used by the Western release; an XCI with it built in needs no separate update NSP.", 12, Theme.MUTED);
         other.setPadding(0, (int) dp(8), 0, 0);
         card.addView(other);
         info.addView(card, new LinearLayout.LayoutParams((int) dp(400), LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -187,10 +187,10 @@ public class GameFilesActivity extends Activity {
         }
         if (builtIn) {
             updatePath = null;
-            update.setText("Update 1.0.1: built into the game file");
+            update.setText("Update: built into the game file");
             update.setEnabled(false);
         } else {
-            update.setText(label("Update 1.0.1", updatePath, "choose NSP"));
+            update.setText(label("Update (optional)", updatePath, "choose NSP"));
             update.setEnabled(true);
         }
         keys.setText(label("Keys", keysPath, "choose prod.keys"));

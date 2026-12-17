@@ -24,16 +24,67 @@ static class DumpSetup
         return ~c;
     }
 
-    static byte[] ManifestBytes()
+    // The releases the PC port supports, each with its required-files list. Which one the game files are is told by
+    // their executable (exefs/main), as on PC (asset_setup/ContainerSource.cs ScanGame). The Japanese and
+    // Chinese/Korean executables are converted to the Western code by ModuleCompatibility when the modules are built.
+    public sealed class Release
     {
-        using var s = typeof(DumpSetup).Assembly.GetManifestResourceStream("Catherine.AssetSetup.Manifest")
+        public string Id = "", Label = "", Resource = "";
+        byte[] bytes;
+        AssetManifest manifest;
+        public byte[] Bytes => bytes ??= ResourceBytes(Resource);
+        public AssetManifest Manifest => manifest ??= ManifestJson.Parse(Bytes);
+    }
+
+    public static readonly Release[] Releases =
+    {
+        new() { Id = "western", Label = "Western", Resource = "Catherine.AssetSetup.Manifest" },
+        new() { Id = "ja", Label = "Japanese", Resource = "Catherine.AssetSetup.ManifestJapanese" },
+        new() { Id = "asian", Label = "Chinese / Korean", Resource = "Catherine.AssetSetup.ManifestAsian" },
+    };
+    const string ReleaseFile = ".catherine-release";
+
+    static byte[] ResourceBytes(string name)
+    {
+        using var s = typeof(DumpSetup).Assembly.GetManifestResourceStream(name)
                       ?? throw new InvalidDataException("The required-files list is missing from the app.");
         using var m = new MemoryStream();
         s.CopyTo(m);
         return m.ToArray();
     }
 
-    static AssetManifest LoadManifest(string outDir) => ManifestJson.Parse(ManifestBytes());
+    // The release whose executable this is, or null for an unsupported version.
+    public static Release SelectManifest(byte[] main)
+    {
+        if (main == null) return null;
+        string hash = Convert.ToHexString(SHA256.HashData(main));
+        foreach (var r in Releases)
+        {
+            var f = r.Manifest.Files.FirstOrDefault(x => x.Path == "exefs/main");
+            if (f != null && f.Accepts(main.Length, hash)) return r;
+        }
+        return null;
+    }
+
+    // The release Prepare found for the game in outDir (Western for a folder prepared before other releases).
+    static Release Prepared(string outDir)
+    {
+        string path = Path.Combine(outDir, ReleaseFile);
+        string id = File.Exists(path) ? File.ReadAllText(path).Trim() : "western";
+        return Releases.FirstOrDefault(r => r.Id == id) ?? Releases[0];
+    }
+
+    static AssetManifest LoadManifest(string outDir) => Prepared(outDir).Manifest;
+
+    // An extracted folder's release, from its exefs/main.
+    static Release FolderRelease(string game)
+    {
+        string main = AssetManifest.Resolve(game, "exefs/main");
+        if (!File.Exists(main)) throw new InvalidDataException("The game folder has no exefs/main.");
+        return SelectManifest(File.ReadAllBytes(main)) ?? throw new InvalidDataException(
+            "This version of Catherine: Full Body is not supported. Supported: the Western release with or without the 1.0.1 update, " +
+            "and the Japanese and Chinese/Korean releases.");
+    }
 
     static void WriteAtomic(string path, byte[] bytes)
     {
@@ -51,11 +102,9 @@ static class DumpSetup
     public static GameContainers OpenContainers(string spec)
     {
         var c = GameContainers.Open(spec);
-        var manifest = ManifestJson.Parse(ManifestBytes());
-        string version = "Catherine: Full Body (US, title 0100BF00112C0000) with the 1.0.1 update";
-        if (!c.Patched)
-            throw new InvalidDataException("The 1.0.1 update was not found in the chosen files. Add the update NSP (title 0100BF00112C0800).");
         if (c.Remapped) return c;
+        var manifest = c.Selected.Manifest;
+        string version = $"the {c.Selected.Label} Catherine: Full Body (title {c.BaseTitleId:X16})";
         bool same = c.Romfs.Length == manifest.RomfsSize;
         foreach (var m in manifest.RomfsMetadata)
         {
@@ -110,7 +159,7 @@ static class DumpSetup
     public static bool Ready(string game, string outDir)
     {
         string stamp = Path.Combine(outDir, Stamp);
-        return File.Exists(stamp) && File.ReadAllText(stamp) == StampText(game, ManifestBytes()) &&
+        return File.Exists(stamp) && File.ReadAllText(stamp) == StampText(game, Prepared(outDir).Bytes) &&
                File.Exists(Path.Combine(outDir, ".catherine-layout.bin"));
     }
 
@@ -118,7 +167,9 @@ static class DumpSetup
     {
         Directory.CreateDirectory(outDir);
         File.Delete(Path.Combine(outDir, Stamp));
-        var manifest = LoadManifest(outDir);
+        var release = GameContainers.IsSpec(game) ? OpenContainers(game).Selected : FolderRelease(game);
+        var manifest = release.Manifest;
+        Console.Error.WriteLine($"Game files: preparing the {release.Label} release");
         var locations = new Dictionary<string, string>(StringComparer.Ordinal);
         var problems = new List<string>();
         if (GameContainers.IsSpec(game))
@@ -145,7 +196,7 @@ static class DumpSetup
             else if (!f.AcceptsSize(info.Length)) problems.Add($"{f.Path} is {info.Length} bytes, expected {f.Size}");
         }
         if (problems.Count > 0)
-            throw new InvalidDataException((GameContainers.IsSpec(game) ? "The chosen game files do not" : "The game folder does not") + " match the supported Catherine: Full Body dump (" +
+            throw new InvalidDataException((GameContainers.IsSpec(game) ? "The chosen game files do not" : "The game folder does not") + " match the " + release.Label + " Catherine: Full Body files (" +
                                            problems.Count + " problems: " + string.Join("; ", problems.Take(5)) + ")");
 
         var modules = NsoImage.Prepare(manifest, locations);
@@ -189,7 +240,8 @@ static class DumpSetup
             }
         }
         WriteAtomic(Path.Combine(outDir, ".catherine-layout.bin"), output.ToArray());
-        WriteAtomic(Path.Combine(outDir, Stamp), Encoding.UTF8.GetBytes(StampText(game, ManifestBytes())));
+        WriteAtomic(Path.Combine(outDir, ReleaseFile), Encoding.UTF8.GetBytes(release.Id));
+        WriteAtomic(Path.Combine(outDir, Stamp), Encoding.UTF8.GetBytes(StampText(game, release.Bytes)));
     }
 
     // Translates every shader of the manifest that cacheDir/<hash>/ does not hold yet. Returns the number translated.

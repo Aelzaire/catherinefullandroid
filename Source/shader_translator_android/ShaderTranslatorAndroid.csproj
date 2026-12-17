@@ -24,8 +24,13 @@
     <Compile Include="../asset_setup/Models.cs" />
     <Compile Include="../asset_setup/NsoImages.cs" />
     <Compile Include="../asset_setup/ModuleCompatibility.cs" />
+    <Compile Include="../asset_setup/NsoTranslation.cs" />
     <EmbeddedResource Include="../asset_setup/Compatibility/main-93a79c77.xor.zlib" LogicalName="Catherine.AssetSetup.Compatibility.Main93a79c77" />
+    <EmbeddedResource Include="../asset_setup/Compatibility/main-japanese.bsdiff.zlib" LogicalName="Catherine.AssetSetup.Compatibility.MainJapanese" />
+    <EmbeddedResource Include="../asset_setup/Compatibility/main-asian.bsdiff.zlib" LogicalName="Catherine.AssetSetup.Compatibility.MainAsian" />
     <EmbeddedResource Include="../resources/assets-required.json" LogicalName="Catherine.AssetSetup.Manifest" />
+    <EmbeddedResource Include="../resources/assets-required-jpn.json" LogicalName="Catherine.AssetSetup.ManifestJapanese" />
+    <EmbeddedResource Include="../resources/assets-required-asian.json" LogicalName="Catherine.AssetSetup.ManifestAsian" />
     <TrimmerRootAssembly Include="libcatherine_shaders" />
     <Reference Include="../asset_setup/vendor/lib/*.dll" />
   </ItemGroup>

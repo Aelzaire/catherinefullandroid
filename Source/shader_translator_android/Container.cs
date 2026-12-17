@@ -411,7 +411,6 @@ sealed class Nca
 // The game's RomFS and ExeFS from the chosen files: a spec file of "keys=<prod.keys>" and "file=<xci/nsp>" lines.
 sealed class GameContainers
 {
-    public const ulong BaseTitle = 0x0100BF00112C0000, UpdateTitle = 0x0100BF00112C0800;
 
     static readonly object OpenLock = new();
     static GameContainers? current;
@@ -421,6 +420,8 @@ sealed class GameContainers
     public Storage Romfs = null!;
     public readonly Dictionary<string, byte[]> ExeFs = new(StringComparer.Ordinal);
     public bool Patched, Remapped;
+    public ulong BaseTitleId;
+    public DumpSetup.Release? Selected;  // which release the game files are (its required-files list)
     readonly List<SafeFileHandle> handles = new();
 
     public static bool IsSpec(string path) => File.Exists(path) && !Directory.Exists(path);
@@ -547,36 +548,49 @@ sealed class GameContainers
                     throw new InvalidDataException(Path.GetFileName(path) + " is compressed (NSZ/XCZ). Use the uncompressed XCI or NSP.");
             }
 
-        Nca? base_ = null, update = null;
-        var otherPrograms = new List<ulong>();
+        // Any region's base game: the program NCA whose RomFS is not a patch. Which release it is comes from its
+        // executable (DumpSetup.SelectManifest), as on PC. An update's program NCA carries the base title ID (or
+        // base | 0x800) and its RomFS is a BKTR patch (encryption 4).
+        var bases = new List<Nca>();
+        var patches = new List<Nca>();
         foreach (var (name, data) in ncas)
         {
             var nca = new Nca(data, name, keys);
             if (nca.ContentType != 0) continue;
             Console.Error.WriteLine($"Game files: {name} title {nca.TitleId:X16} keygen {nca.KeyGeneration} sections " +
                 string.Join(" ", Enumerable.Range(0, 4).Where(nca.SectionExists).Select(i => $"{i}:fs{nca.FsHeader(i)[2]}/hash{nca.FsHeader(i)[3]}/enc{nca.FsHeader(i)[4]}")));
-            // An update's program NCA carries the base title ID too; its RomFS is a BKTR patch (encryption 4).
             bool isPatch = Enumerable.Range(0, 4).Any(i => nca.SectionExists(i) && nca.FsHeader(i)[4] == 4);
-            if (nca.TitleId == UpdateTitle || nca.TitleId == BaseTitle && isPatch) update = nca;
-            else if (nca.TitleId == BaseTitle) base_ = nca;
-            else otherPrograms.Add(nca.TitleId);
+            (isPatch ? patches : bases).Add(nca);
         }
-        if (base_ == null)
-            throw new InvalidDataException(otherPrograms.Count > 0
-                ? $"These files are not the US Catherine: Full Body (title {BaseTitle:X16}); found {string.Join(", ", otherPrograms.Select(t => t.ToString("X16")))}."
-                : "The base game (title 0100BF00112C0000) was not found in the chosen files.");
+        if (bases.Count == 0)
+            throw new InvalidDataException(patches.Count > 0
+                ? "Only an update was found in the chosen files. Add the base game (XCI or NSP) as well."
+                : "No game was found in the chosen files.");
+        var distinct = bases.Select(b => b.TitleId).Distinct().ToList();
+        if (distinct.Count > 1)
+            throw new InvalidDataException("The chosen files hold more than one game (" + string.Join(", ", distinct.Select(t => t.ToString("X16"))) + "). Choose one game.");
+        Nca base_ = bases[0];
+        BaseTitleId = base_.TitleId;
+        Nca? update = patches.FirstOrDefault(p => p.TitleId == base_.TitleId || p.TitleId == (base_.TitleId | 0x800));
+        foreach (var p in patches.Where(p => p != update))
+            Console.Error.WriteLine($"Game files: ignoring {p.Name} (title {p.TitleId:X16}), an update for another game");
 
-        // The ExeFS: the update's when there is one, since the update replaces the game's code.
-        var program = update ?? base_;
-        int exefs = program.FindSection(1);
-        if (exefs < 0) throw new InvalidDataException(program.Name + " has no ExeFS");
-        var exefsSection = program.OpenSection(exefs);
-        var fs = program.FsHeader(exefs);
-        long pfsOffset = BinaryPrimitives.ReadInt64LittleEndian(fs[0x40..]), pfsSize = BinaryPrimitives.ReadInt64LittleEndian(fs[0x48..]);
-        var pfs = new SubStorage(exefsSection, pfsOffset, pfsSize);
-        var pfsBytes = new MemoryFile(pfs);
-        foreach (var (name, offset, size) in pfsBytes.Files())
-            if (name is "main" or "sdk" or "subsdk0" or "subsdk1" or "main.npdm") ExeFs[name] = pfs.ReadBytes(offset, checked((int)size));
+        // The ExeFS: the update's when there is one, since the update replaces the game's code. Only the Western
+        // release takes an update (as on PC); a Japanese or Chinese/Korean game plays from its base files.
+        var baseExeFs = ReadExeFs(base_);
+        var selected = DumpSetup.SelectManifest(baseExeFs.GetValueOrDefault("main"));
+        if (selected != null && selected.Id != "western" && update != null)
+        {
+            Console.Error.WriteLine($"Game files: {selected.Label} game; its update is not supported, so it is ignored");
+            update = null;
+        }
+        var programExeFs = update != null ? ReadExeFs(update) : baseExeFs;
+        if (update != null) selected = DumpSetup.SelectManifest(programExeFs.GetValueOrDefault("main"));
+        foreach (var (k, v) in programExeFs) ExeFs[k] = v;
+        Selected = selected ?? throw new InvalidDataException(
+            $"This version of Catherine: Full Body (title {base_.TitleId:X16}{(update != null ? ", with its update" : "")}) is not supported. " +
+            "Supported: the Western release with or without the 1.0.1 update, and the Japanese and Chinese/Korean releases.");
+        Console.Error.WriteLine($"Game files: {Selected.Label} release{(update != null ? " with its update" : "")}");
 
         int baseRomfs = base_.FindSection(0);
         if (baseRomfs < 0) throw new InvalidDataException(base_.Name + " has no RomFS");
@@ -611,6 +625,20 @@ sealed class GameContainers
         var (romfsOffset, romfsSize) = update.RomfsLevel(patchIndex);
         Romfs = new SubStorage(indirect, romfsOffset, romfsSize);
         Patched = true;
+    }
+
+    static Dictionary<string, byte[]> ReadExeFs(Nca program)
+    {
+        int exefs = program.FindSection(1);
+        if (exefs < 0) throw new InvalidDataException(program.Name + " has no ExeFS");
+        var exefsSection = program.OpenSection(exefs);
+        var fs = program.FsHeader(exefs);
+        long pfsOffset = BinaryPrimitives.ReadInt64LittleEndian(fs[0x40..]), pfsSize = BinaryPrimitives.ReadInt64LittleEndian(fs[0x48..]);
+        var pfs = new SubStorage(exefsSection, pfsOffset, pfsSize);
+        var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (name, offset, size) in new MemoryFile(pfs).Files())
+            if (name is "main" or "sdk" or "subsdk0" or "subsdk1" or "main.npdm") result[name] = pfs.ReadBytes(offset, checked((int)size));
+        return result;
     }
 
     // A PFS0's file table.
