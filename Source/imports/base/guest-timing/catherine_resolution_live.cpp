@@ -174,7 +174,12 @@ extern "C" unsigned catherine_render_width_for_height(unsigned height) {
 extern "C" unsigned catherine_resolution_window_width(unsigned height,unsigned width,unsigned client_height) {
     if(catherine_black_bar_ultrawide_enabled())return unsigned(uint64_t(height)*16/9);
     const double aspect=test_aspect()?test_aspect():client_height?double(width)/client_height:16.0/9.0;
+#if defined(__ANDROID__)
+    // Phones: fill the panel up to 21:9, the widest layout the PC port supports; wider panels get side bars.
+    const double bounded=aspect<16.0/9.0?16.0/9.0:aspect>21.0/9.0?21.0/9.0:aspect;
+#else
     const double bounded=aspect<16.0/9.0?16.0/9.0:aspect>4.0?4.0:aspect;
+#endif
     return unsigned(height*bounded+0.5);
 }
 

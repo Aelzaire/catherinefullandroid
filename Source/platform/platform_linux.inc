@@ -217,6 +217,18 @@ uint64_t request_window_resolution(catherine::HostDisplay display,WindowMode mod
     int width=0,height=0;
     SDL_Vulkan_GetDrawableSize(window,&width,&height);
     if (width<=0 || height<=0) return 0;
+#if defined(__ANDROID__)
+    {   // Auto aspect from the panel itself, held sideways: the window can still report the startup size or the
+        // portrait surface. catherine_resolution_window_width keeps it between 16:9 and 21:9 (wider panels get bars).
+        SDL_DisplayMode panel{};
+        if (!SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(window),&panel) && panel.w>0 && panel.h>0)
+            width=panel.w,height=panel.h;
+        if (width<height) std::swap(width,height);
+        static int logged_w=0,logged_h=0;
+        if (width!=logged_w || height!=logged_h)
+            std::fprintf(stderr,"Display aspect: panel %dx%d (%.2f:9)\n",width,height,9.0*width/height),logged_w=width,logged_h=height;
+    }
+#endif
     const unsigned render_width=catherine_resolution_window_width(target,width,height);
     if (target==catherine_resolution_applied_height() && render_width==catherine_resolution_applied_width())
         return 0;
