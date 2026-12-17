@@ -44,6 +44,8 @@ PC options menu, local co-op, updated tutorials), plus:
 
 ## Changelog
 
+<!-- Keep only the last three releases here: add the new one at the top and drop the oldest. Full notes stay on the Releases page. -->
+
 ### v0.5.2: launch crash fix
 - **Fixed a random crash at launch.** Since v0.5.1 the game could sometimes close by itself right as it started,
   until it was opened again. The new audio setup swapped its sound stream at the same moment the game checked it.
@@ -77,41 +79,7 @@ Thanks to everyone who sent logs and videos.
   from your files; there's nothing to set.
 - The start screen lists the supported versions, and the update is now optional.
 
-### v0.4: major update
-Brings in the PC port's 2.0 release, plus Android fixes and new features.
-
-**From the PC port**
-- Native gameplay 2.0: movement, animation and cameras run natively at 60 FPS everywhere, including puzzles,
-  cutscenes and Rapunzel. This replaces this port's own Rapunzel fix.
-- Native 21:9 ultrawide support, with the HUD, menus, dialogue, tutorials and cutscenes laid out for the wider picture.
-- The new **Advanced** tab in the game's options menu:
-  - Image quality: anti-aliasing (FXAA, SMAA, MSAA up to 8x), internal resolution, shadow resolution and
-    filtering, anisotropic filtering, depth of field quality, distortion filter.
-  - General: FMV interpolation (smoother cutscene videos), classic font, **skip intro** (skips the startup logos),
-    and **disable cutscene watermark**.
-
-**New on Android**
-- The picture fills the screen automatically, up to 21:9 (for example 20:9 phones and the Galaxy Z Fold cover
-  screen). 16:9 devices like the AYN Thor are unchanged.
-- Character skinning runs on the CPU on ARM, as the PC port now does. Without it the new version drew broken geometry.
-- A copy of your save is kept in `Documents/Catherine Full Body` (the previous one as `save.dat.bak`). It is
-  restored automatically if the app's own save is missing, for example after a reinstall. Android also offers to keep
-  the app's data when you uninstall.
-- On-screen controls editor: move and resize the touch controls from the start screen or the paused menu.
-- Works on phones where the game's usual memory address is taken (for example the Galaxy Z Fold 7).
-- The in-game Back menu opens from a handheld's own Back button and from gamepads with a separate Select key.
-- Supersampling is hidden on Android, as it is too heavy for a phone GPU.
-- The game stays in landscape regardless of the rotation lock.
-
-### v0.3
-- On-screen touch controls in the Switch layout, shown automatically when no controller is connected.
-- Always landscape.
-- Rapunzel: fixed the climber jumping ahead and back on block steps.
-- Audio buffer sized per device.
-
-### v0.2
-- First release: plays from XCI/NSP or an extracted folder, on-device shader translation, Switch-layout controls,
-  vibration, in-game Back menu, save import and export.
+Older versions' notes are on the [Releases](../../releases) page.
 
 ## Screenshots
 
