@@ -83,6 +83,13 @@ Captured on an AYN Thor.
 | ![Xbox button prompts in the options](screenshots/android/xbox-prompts.webp)<br>Xbox prompt style | ![Switch prompts and 60 FPS in the display options](screenshots/android/switch-prompts-60fps.webp)<br>Switch prompts, 60 FPS |
 | ![The title screen](screenshots/android/title-screen.webp)<br>Title screen | |
 
+Galaxy Z Fold 7, 21:9 with the on-screen controls:
+
+| | |
+|---|---|
+| ![A puzzle stage at 21:9 with the on-screen controls](screenshots/android/fold-ultrawide-puzzle.webp)<br>21:9 gameplay, on-screen controls | ![The on-screen controls over the opening screen](screenshots/android/fold-touch-controls.webp)<br>On-screen controls |
+| ![The on-screen controls editor](screenshots/android/fold-touch-editor.webp)<br>On-screen controls editor | |
+
 ## Required game version
 
 Only this exact release works:
