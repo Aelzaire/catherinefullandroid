@@ -44,6 +44,17 @@ PC options menu, local co-op, updated tutorials), plus:
 
 ## Changelog
 
+### v0.5.2: launch crash fix
+- **Fixed a random crash at launch.** Since v0.5.1 the game could sometimes close by itself right as it started,
+  until it was opened again. The new audio setup swapped its sound stream at the same moment the game checked it.
+  That can no longer happen. Audio and its delay are the same as in v0.5.1.
+- **Fewer "assets.pak" memory errors at launch.** If the game files can't be opened because the phone is briefly
+  short on memory, the game now waits and tries again instead of stopping.
+- **Better crash reports.** If the game closes unexpectedly, the next log says why, including Android's own crash
+  report, and the log from that run is kept as `catherine-log-previous.txt` next to the new one.
+
+Thanks to everyone who kept testing and sending logs.
+
 ### v0.5.1: audio fixes
 - **Less audio delay.** Some phones refused Android's low-latency audio path, which
   added well over 100 ms between an action and its sound. The game now asks for audio the same way emulators do, so
