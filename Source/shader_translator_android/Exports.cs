@@ -50,17 +50,61 @@ public static unsafe class Exports
     public static int DumpPrepare(byte* game, byte* outDir, byte** error)
     {
         *error = null;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                string g = Str(game);
+                if (GameContainers.IsSpec(g)) DumpSetup.OpenContainers(g);  // XCI/NSP mode: opened for every run's reads
+                if (!DumpSetup.Ready(g, Str(outDir))) DumpSetup.Prepare(g, Str(outDir));
+                if (attempt > 1) Console.Error.WriteLine($"Game files: opened on attempt {attempt}");
+                return 1;
+            }
+            catch (Exception e)
+            {
+                // Some phones sometimes report "insufficient memory" here at start: record where and the process's
+                // memory, then try again after a pause (a later launch always worked).
+                bool memory = e is OutOfMemoryException || e.InnerException is OutOfMemoryException;
+                if (memory || e is not (InvalidDataException or FileNotFoundException)) LogFailure(e, attempt);
+                if (memory && attempt < 3)
+                {
+                    GC.Collect();
+                    Thread.Sleep(500 * attempt);
+                    continue;
+                }
+                *error = Text(e.Message);
+                return 0;
+            }
+        }
+    }
+
+    static void LogFailure(Exception e, int attempt)
+    {
         try
         {
-            string g = Str(game);
-            if (GameContainers.IsSpec(g)) DumpSetup.OpenContainers(g);  // XCI/NSP mode: opened for every run's reads
-            if (!DumpSetup.Ready(g, Str(outDir))) DumpSetup.Prepare(g, Str(outDir));
-            return 1;
+            Console.Error.WriteLine($"Game files: attempt {attempt} failed: {e}");
+            var info = GC.GetGCMemoryInfo();
+            Console.Error.WriteLine($"Game files: managed heap {GC.GetTotalMemory(false) >> 20} MB, committed {info.TotalCommittedBytes >> 20} MB, " +
+                                    $"limit {info.TotalAvailableMemoryBytes >> 20} MB");
+            foreach (string l in File.ReadAllLines("/proc/self/status"))
+                if (l.StartsWith("VmSize") || l.StartsWith("VmRSS") || l.StartsWith("Threads")) Console.Error.WriteLine("Game files: " + l);
+            foreach (string l in File.ReadAllLines("/proc/meminfo"))
+                if (l.StartsWith("MemAvailable") || l.StartsWith("CommitLimit") || l.StartsWith("Committed_AS")) Console.Error.WriteLine("Game files: " + l);
+            ulong end = 0x10000, gap = 0, gapAt = 0;
+            int count = 0;
+            foreach (string l in File.ReadAllLines("/proc/self/maps"))
+            {
+                int dash = l.IndexOf('-'), space = l.IndexOf(' ');
+                if (dash <= 0 || space <= dash) continue;
+                ulong a = Convert.ToUInt64(l[..dash], 16), b = Convert.ToUInt64(l[(dash + 1)..space], 16);
+                if (a > end && a - end > gap) { gap = a - end; gapAt = end; }
+                if (b > end) end = b;
+                count++;
+            }
+            Console.Error.WriteLine($"Game files: {count} mappings, largest free gap {gap >> 20} MB at 0x{gapAt:x}, highest 0x{end:x}");
         }
-        catch (Exception e)
+        catch
         {
-            *error = Text(e.Message);
-            return 0;
         }
     }
 
