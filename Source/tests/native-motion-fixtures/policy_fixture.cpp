@@ -277,6 +277,20 @@ puzzle_task_present=false;
   }
   assert(age==11);
  }
+ // Remix 22: a cracked block resting on a linked piece moves with it.
+ // The unlinked block must not vacate its cell on a later render frame.
+ catherine_native_block_forget(upper);
+ paired_block[0xf0]=0;
+ write32(paired_block.data(),0xe0,3);
+ dt_bits=bits(1.f/60);
+ for(unsigned frame=0;frame<21;++frame){
+  tick=frame%2==0;++native_walk_frames;
+  unsigned age=(frame+1)/2;
+  assert(catherine_native_block_advance(lower,age,11)==age+tick);
+  assert(catherine_native_block_advance(upper,age,11)==age+tick);
+ }
+ paired_block[0xf0]=actor[0xf0];
+ write32(paired_block.data(),0xe0,0);
  flags(0x20,0x20);catherine_native_block_note(lower);catherine_native_block_note(upper);
  uint32_t xyz[3]{};uint64_t group[4]{};assert(!catherine_native_block_group_position(upper,xyz));
  actor[0xf0]=0;flags(0x80,0x20);put(0x10c,~0u);write32(paired_block.data(),0x10c,0);
