@@ -6,7 +6,8 @@
 
 An Android build of [ThreeToucansInATrenchcoat](https://github.com/ThreeToucansInATrenchcoat)'s
 [Catherine: Full Body PC port](https://github.com/ThreeToucansInATrenchcoat/catherinefullbody), for arm64 handhelds
-and phones with Vulkan. It is developed and tested on an **AYN Thor** (Snapdragon 8 Gen 2, Adreno 740, Android 13).
+and phones with Vulkan. It is developed and tested on an **AYN Thor** (Snapdragon 8 Gen 2, Adreno 740, Android 13) and a
+**Samsung Galaxy Z Fold 7** (Snapdragon 8 Elite for Galaxy, Adreno 830, Android 16).
 
 > **Credit:** the recompilation, renderer, 60 FPS patches, PC menus and options, prompt artwork and everything else
 > that makes the game run are ThreeToucansInATrenchcoat's work. This fork only brings that port to Android.
