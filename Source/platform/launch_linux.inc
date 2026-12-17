@@ -397,6 +397,13 @@ int main(int argc, char **argv) {
 #endif
         setenv(catherine_renderer_defaults[i][0], catherine_renderer_defaults[i][1], 0);
     }
+#ifdef CATHERINE_TEST_PRESET
+    {   // Confirm in the log what the test build runs with (the lines above can be lost when Android restarts the activity).
+        static const char *const preset[] = {CATHERINE_TEST_PRESET};
+        for (size_t i = 0; i < sizeof preset / sizeof preset[0]; i += 2)
+            fprintf(stderr, "test preset active: %s=%s\n", preset[i], getenv(preset[i]) ? getenv(preset[i]) : "(unset)");
+    }
+#endif
     const char *geometry = getenv("NX_WATCHED_GEOMETRY");
     if (geometry && (geometry[0] == '1' || geometry[0] == '2') && !geometry[1])
         setenv("NX_LINEAR_HEAP_WRITE_WATCH", "1", 0);

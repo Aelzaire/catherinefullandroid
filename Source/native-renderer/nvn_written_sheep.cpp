@@ -30,7 +30,7 @@ extern "C" int catherine_beta_performance_scene(void);
 #include <chrono>
 #include <mutex>
 
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
 #ifdef _WIN32
 #include <windows.h>
 #include <intrin.h>
@@ -305,7 +305,7 @@ It containing(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, 
     return it;
 }
 
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
 
 // CPU computations may read prior CPU results, but they cannot read a copy whose GPU writer has not run yet.
 const uint8_t* cpu_view(const uint8_t* p, uint64_t size) {
@@ -434,6 +434,22 @@ bool finite_morph_inputs(const uint8_t* source,const uint8_t* base,uint32_t coun
 
 // These kernels accumulate xyz from a 16-byte source record. The separate base also has a 16-byte stride.
 // Match the tested NVIDIA shader's fused rounding and signed flush-to-zero without changing the caller's FP state.
+#if defined(__aarch64__)
+// AArch64: NEON has a true fused multiply-add, so the 128-bit form is exact; the AVX pairing below is x86 only.
+void run_cpu_morph_fast(const float* source, const float* base, float* dest, uint32_t count, float weight,
+                        uint32_t dest_words, uint32_t base_words) {
+    const float32x4_t w = vdupq_n_f32(weight);
+    const bool in_place = base == dest;
+    for (uint32_t i = 0; i < count; ++i) {
+        float* dst = dest + uint64_t(i) * dest_words;
+        const float32x4_t prior = vld1q_f32(dst);
+        const float32x4_t initial = in_place ? prior : vld1q_f32(base + uint64_t(i) * base_words);
+        float32x4_t out = vfmaq_f32(initial, vld1q_f32(source + uint64_t(i) * 4), w);
+        out = vsetq_lane_f32(vgetq_lane_f32(prior, 3), out, 3);
+        vst1q_f32(dst, out);
+    }
+}
+#else
 __attribute__((target("avx,fma"))) void run_cpu_morph_fast(const float* source, const float* base, float* dest,
                                                        uint32_t count, float weight, uint32_t dest_words,
                                                        uint32_t base_words) {
@@ -460,6 +476,7 @@ __attribute__((target("avx,fma"))) void run_cpu_morph_fast(const float* source, 
     }
     _mm_setcsr(saved);
 }
+#endif
 
 // On AVX-only CPUs the Windows runtime implements fmaf in software. Compute
 // four exact binary32 products in binary64, then add and narrow once. A rounded
@@ -495,6 +512,10 @@ __attribute__((noinline)) static __m128 skin_madd_rare(__m128 a, __m128 b, __m12
 
 template<bool Hardware>
 __attribute__((always_inline)) inline __m128 skin_madd(__m128 a, __m128 b, __m128 c) {
+#if defined(__aarch64__)
+    (void)Hardware;
+    return vfmaq_f32(c, a, b);  // one rounding, as the binary64 emulation below computes
+#else
     if constexpr (Hardware) {
         return __builtin_elementwise_fma(a, b, c);
     } else {
@@ -510,6 +531,7 @@ __attribute__((always_inline)) inline __m128 skin_madd(__m128 a, __m128 b, __m12
             return skin_madd_rare(a, b, c);
         return _mm256_cvtpd_ps(sum);
     }
+#endif
 }
 
 // Admission is independent of FMA. Only the optimized implementation needs it.
@@ -857,7 +879,16 @@ __attribute__((target("avx,fma"))) void run_cpu_skin(const float* source, const 
     skin_kernel<true>(source, palette, dest, count, matrix_count, tangent, validated_joints);
 }
 
+#if !defined(__aarch64__)
 #include "nvn_skin_fused.inc"
+#else
+// AArch64: the fused skin kernels are AVX. try_cpu_skin takes them only when the host has AVX/FMA (never here) and
+// uses the portable skin_kernel instead.
+template<bool Tangent> bool run_cpu_skin_fused(const uint8_t*, const std::vector<SkinMatrix>&, float*, const float*, uint32_t,
+                                               bool, SkinReject& reason, uint32_t&, SkinJoints&, uint64_t&) { return false; }
+bool room_for_speculative_skin(uint64_t) { return false; }
+bool transpose_skin_palette(const uint8_t*, uint32_t, std::vector<SkinMatrix>&, uint32_t&) { return false; }
+#endif
 
 // parallel80: the fused kernel over 256-vertex chunks on the helper pool. Each vertex reads only its own source
 // record, the read-only palette and its own preserved prior bytes, and writes only its own destination record, so
@@ -931,9 +962,18 @@ bool run_cpu_skin_fused80(const uint8_t* source, const std::vector<SkinMatrix>& 
     return true;
 }
 
+#if !defined(__aarch64__)
 #include "skin_async_validate.inc"
 #include "skin_async_compact_kernel.inc"
 #include "skin_async_jobs.inc"
+#else  // AArch64: the asynchronous skin jobs use the AVX kernels; skinning runs inline on the replay thread.
+bool async_skin_enabled() { return false; }
+void wait_async_skin_region(Region&, SkinJoinReason) {}
+void wait_async_skin_jobs(SkinJoinReason) {}
+void async_skin_log() {}
+void trim_async_skin_arena() {}
+bool try_async_skin(const uint8_t*,uint64_t,const uint8_t*,uint64_t,const uint8_t*,const uint8_t*,uint64_t,uint32_t,uint32_t,bool,It) { return false; }
+#endif
 #else
 bool async_skin_enabled() { return false; }
 void wait_async_skin_region(Region&, SkinJoinReason) {}
@@ -1092,7 +1132,7 @@ const uint8_t* block20_gpu_palette(const uint8_t* palette,uint64_t bytes,const S
 
 
 bool try_cpu_morph(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
     const MorphKernel* kernel = morph_kernel(cs);
     if (!kernel) return false;
     auto reject = [](const char* reason) { g_cpu_fallback_reason = reason; return false; };
@@ -1206,7 +1246,7 @@ void report_cpu_character_fallback(const ShaderInfo& cs, const char* exclusion) 
 }
 
 bool try_cpu_skin(const ShaderInfo& cs, uint32_t x, uint32_t y, uint32_t z) {
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
     static const bool fast_cpu=catherine_cpu_compute_host_supported()&&!std::getenv("CATHERINE_TEST_CPU_SKIN_BASELINE");
     static CpuShaderSignature regular{"eb49fe48c6f84ebf", 0xda83f468f5fb7ec9ull};
     static CpuShaderSignature with_tangent{"01c7cddd0aab2b5c", 0x1b818c23fea4dab9ull};
@@ -1397,7 +1437,7 @@ void written_pose_dispatch_complete(const ShaderInfo& cs, uint32_t groups_x, boo
         const Range& args = g_state.uniforms[5][0];
         const uint8_t* arg_bytes = args.address && args.size >= 4 ? guest_bytes(args.address) : nullptr;
         // GPU-dependent counts cannot establish an exact produced prefix.
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
         if (arg_bytes) arg_bytes = cpu_view(arg_bytes, 4);
 #else
         if (arg_bytes && written_overlaps(arg_bytes, 4)) arg_bytes = nullptr;
@@ -1683,7 +1723,7 @@ std::vector<WriteBack> written_take() {
     for (auto& [p, r] : g_regions) {
         v.push_back({r.up.ptr, const_cast<uint8_t*>(p), r.size, r.before, !r.gpu_written});
     }
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
     if (mode107() == 2) {  // cmd107 verify: a guest write into a region since its snapshot
         static uint64_t regions107 = 0, changed107 = 0;
         for (const WriteBack& x : v)
@@ -1749,7 +1789,7 @@ void written_log() {
             log("nvn: CPU skin canonical NaN position vertices %llu", (unsigned long long)g_skin_nan_positions);
         g_skin_seen = g_skin_done = g_skin_vertices = g_skin_nan_vertices = g_skin_nan_positions = 0;
     }
-#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if (defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))) || (defined(__aarch64__) && defined(CATHERINE_COMPAT_CPU))
     if (trace_skin_rejection_enabled()) log_skin_rejections();
 #endif
 }
