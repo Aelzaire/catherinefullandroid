@@ -361,6 +361,17 @@ public class LauncherActivity extends Activity {
              .append(", importance ").append(x.getImportance())
              .append(", memory ").append(x.getPss() / 1024).append(" MB PSS, ").append(x.getRss() / 1024).append(" MB RSS\n");
             if (x.getDescription() != null) s.append("  ").append(x.getDescription()).append('\n');
+            if (x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE && Build.VERSION.SDK_INT >= 31) {
+                try (InputStream in = x.getTraceInputStream()) {
+                    if (in != null) {
+                        ByteArrayOutputStream b = new ByteArrayOutputStream();
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while (b.size() < 8 << 20 && (n = in.read(buf)) > 0) b.write(buf, 0, n);
+                        s.append(Tombstone.describe(b.toByteArray()));
+                    }
+                }
+            }
             if (x.getReason() == ApplicationExitInfo.REASON_ANR) {
                 try (InputStream in = x.getTraceInputStream()) {
                     if (in != null) {

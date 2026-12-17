@@ -37,6 +37,12 @@ static void fatal(int sig, siginfo_t *si, void *uc) {
 }
 void catherine_android_log_init(const char *dir) {
     char path[4096];
+    { /* keep the previous run's log (its crash report, if it crashed) as catherine-log-previous.txt */
+        char previous_path[4096];
+        snprintf(path, sizeof path, "%s/catherine-log.txt", dir);
+        snprintf(previous_path, sizeof previous_path, "%s/catherine-log-previous.txt", dir);
+        rename(path, previous_path);
+    }
     snprintf(path, sizeof path, "%s/catherine-log.txt", dir);
     log_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);  /* Java appends too */
     if (log_fd < 0) return;
