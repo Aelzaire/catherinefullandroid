@@ -7,6 +7,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"  // guest addresses translate when the guest window moved (Android)
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #include <psapi.h>
 #include <cstdint>
 #include <cstddef>
@@ -19,13 +24,13 @@ inline bool old_read(uint64_t address,void* destination,size_t size){
     const uint64_t end=address+size;
     for(uint64_t p=address;p<end;){
         MEMORY_BASIC_INFORMATION info{};
-        if(!VirtualQuery(reinterpret_cast<const void*>(p),&info,sizeof info)||info.State!=MEM_COMMIT||
+        if(!VirtualQuery(CATHERINE_GPTR(p),&info,sizeof info)||info.State!=MEM_COMMIT||
            (info.Protect&(PAGE_NOACCESS|PAGE_GUARD))||info.Protect==PAGE_EXECUTE)return false;
         const uint64_t base=reinterpret_cast<uint64_t>(info.BaseAddress);
         if(info.RegionSize>UINT64_MAX-base||base+info.RegionSize<=p)return false;
         p=base+info.RegionSize;
     }
-    std::memcpy(destination,reinterpret_cast<const void*>(address),size);return true;
+    std::memcpy(destination,CATHERINE_GPTR(address),size);return true;
 }
 inline DWORD page_size(){static const DWORD value=[](){SYSTEM_INFO info{};GetSystemInfo(&info);return info.dwPageSize;}();return value;}
 // No permission/address cache. Each fast read obtains fresh page attributes.
@@ -60,7 +65,7 @@ template<class Query>inline bool read_with_query(uint64_t address,void* destinat
 
                 }
                 if(complete){
-                    std::memcpy(destination,reinterpret_cast<const void*>(address),size);
+                    std::memcpy(destination,CATHERINE_GPTR(address),size);
                     if(selected)*selected=Path::working_set;
                     return true;
                 }

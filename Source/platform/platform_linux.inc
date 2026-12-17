@@ -26,6 +26,7 @@
 #include <vulkan/vulkan.h>
 #include <pthread.h>
 #include <sys/syscall.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <nx/game.h>
@@ -58,7 +59,7 @@ extern "C" int catherine_menu_cursor_visible(void);
 
 namespace {
 #if defined(__ANDROID__)
-std::atomic<unsigned> audio_underruns{0};
+std::atomic<unsigned> audio_underruns{0},audio_refills{0};
 #endif
 using namespace nx::plat;
 SDL_Window* window;
@@ -208,7 +209,8 @@ void update_window_title(uint64_t now) {
     SDL_SetWindowTitle(window,title);
 #if defined(__ANDROID__)
     const unsigned underruns=audio_underruns.exchange(0,std::memory_order_relaxed);
-    if (fps < limit - 3 || !limit || underruns) std::fprintf(stderr,"perf: %.1f FPS (%s) audio underruns %u\n",fps,area.c_str(),underruns);
+    const unsigned refills=audio_refills.exchange(0,std::memory_order_relaxed);
+    if (fps < limit - 3 || !limit || underruns || refills) std::fprintf(stderr,"perf: %.1f FPS (%s) audio underruns %u refills %u\n",fps,area.c_str(),underruns,refills);
 #endif
 }
 
@@ -991,25 +993,21 @@ uint64_t samples_played=0;
 float audio_gain=1.f;
 
 #if defined(__ANDROID__)
-// Android handhelds output stereo. SDL/AAudio 5.1 conversion there loses the centre channel (dialogue), so the
-// game's 5.1 (FL FR C LFE SL SR) is downmixed here with ITU-style weights.
-void audio_callback_downmix(Uint8* output,int bytes) {
-    std::memset(output,0,bytes);
-    auto* out=reinterpret_cast<int16_t*>(output);
-    size_t frames=bytes/(sizeof(int16_t)*2);
-    const unsigned in=audio_channels;
-    std::array<void*,32> completed;
-    size_t done=0;
-    {
-        std::lock_guard lock(audio_mutex);
-        while (frames && !audio_queue.empty()) {
-            auto& front=audio_queue.front();
-            const size_t available=(front.pcm.size()-front.offset)/in;
-            const size_t count=std::min(frames,available);
-            const int16_t* src=front.pcm.data()+front.offset;
+// Takes up to `frames` frames of the game's queued audio into out (device channels: 5.1 is downmixed to stereo,
+// as SDL/AAudio's own conversion loses the centre channel, the dialogue). Buffers played through are listed in
+// completed for audio_done. Caller holds audio_mutex. Returns the frames taken.
+template<size_t N> size_t audio_take(int16_t* out,size_t frames,std::array<void*,N>& completed,size_t& done) {
+    const unsigned in=audio_channels,outs=audio_out_channels;
+    size_t taken=0;
+    while (frames && !audio_queue.empty() && done<N) {
+        auto& front=audio_queue.front();
+        const size_t available=(front.pcm.size()-front.offset)/in;
+        const size_t count=std::min(frames,available);
+        const int16_t* src=front.pcm.data()+front.offset;
+        if (in!=outs) {
             for (size_t f=0;f<count;++f,src+=in,out+=2) {
                 float l=src[0],r=src[1];
-                if (in>=6) {
+                if (in>=6) {   // FL FR C LFE SL SR, ITU-style weights
                     const float c=src[2]*0.7071f,lfe=src[3]*0.35f;
                     l=(l+c+src[4]*0.7071f+lfe)*0.58f;
                     r=(r+c+src[5]*0.7071f+lfe)*0.58f;
@@ -1017,17 +1015,199 @@ void audio_callback_downmix(Uint8* output,int bytes) {
                 out[0]=int16_t(std::clamp(l*audio_gain,-32768.f,32767.f));
                 out[1]=int16_t(std::clamp(r*audio_gain,-32768.f,32767.f));
             }
-            frames-=count;
-            samples_played+=count;
-            front.offset+=count*in;
-            if (front.offset>=front.pcm.size()) {
-                completed[done++]=front.tag;
-                audio_queue.pop_front();
-            }
+        } else {
+            for (size_t i=0;i<count*in;++i) out[i]=int16_t(std::clamp(src[i]*audio_gain,-32768.f,32767.f));
+            out+=count*in;
+        }
+        frames-=count;
+        taken+=count;
+        samples_played+=count;
+        front.offset+=count*in;
+        if (front.offset>=front.pcm.size()) {
+            completed[done++]=front.tag;
+            audio_queue.pop_front();
         }
     }
+    return taken;
+}
+
+// Phones whose audio path pulls large bursts (60-80 ms at a time, e.g. when Android refuses the low-latency path)
+// took the game's audio in gulps: the game, like the Switch, keeps only about one 21 ms buffer ahead of playback,
+// so every burst emptied its queue (underruns heard as crackle). On those phones a pacer thread plays the game's
+// buffers at a steady 48 kHz into a cushion, the way a small-burst device (AYN Thor, Galaxy Z Fold) pulls them,
+// and the device's bursts are served from the cushion. The game sees steady playback; only latency grows by about
+// one burst. audio_cushion 0 (small-burst devices): the device callback reads the game's queue directly, as before.
+// The setup follows the device: the SDL AAudio patch publishes the stream's burst whenever the stream is (re)built,
+// e.g. after Bluetooth headphones connect mid-game, and the device callback re-chooses on every change.
+std::atomic<size_t> audio_cushion{0};   // frames kept between the pacer and the device (0: direct)
+std::mutex ring_mutex;
+std::vector<int16_t> ring;           // device-format frames, a ring of ring_capacity
+size_t ring_capacity=0,ring_read=0,ring_count=0;
+bool ring_primed=false;              // the device plays from the cushion once it holds audio_cushion + a period
+std::atomic<bool> audio_running{false};
+bool pacer_started=false;            // the pacer thread starts the first time a cushion is needed
+long audio_burst_seen=-1;            // the burst the current setup was chosen for (SDL audio thread)
+long audio_cushion_override=-1;      // CATHERINE_AUDIO_CUSHION, for testing
+unsigned audio_period=512;           // SDL's period, frames
+
+void ring_push(const int16_t* data,size_t frames) {   // caller holds ring_mutex
+    const unsigned ch=audio_out_channels;
+    if (frames>ring_capacity) {data+=(frames-ring_capacity)*ch;frames=ring_capacity;}
+    if (ring_count+frames>ring_capacity) {   // the device stopped pulling: keep the newest audio
+        const size_t drop=ring_count+frames-ring_capacity;
+        ring_read=(ring_read+drop)%ring_capacity;
+        ring_count-=drop;
+    }
+    size_t write=(ring_read+ring_count)%ring_capacity;
+    for (size_t f=0;f<frames;++f) {
+        std::memcpy(&ring[write*ch],data+f*ch,ch*sizeof(int16_t));
+        write=write+1==ring_capacity?0:write+1;
+    }
+    ring_count+=frames;
+}
+
+extern "C" __attribute__((weak)) volatile int catherine_aaudio_burst;   // SDL AAudio patch
+long audio_device_burst() {return &catherine_aaudio_burst?long(__atomic_load_n(&catherine_aaudio_burst,__ATOMIC_RELAXED)):0;}
+extern "C" __attribute__((weak)) volatile int catherine_aaudio_latency_ms;   // SDL AAudio patch: delay inside Android
+// Every ~5 s of output: the measured delay from the game handing audio over to hearing it (Android's share, from
+// its playback position, plus the cushion's average). SDL audio thread.
+uint64_t audio_delay_frames=0,audio_cushion_sum=0,audio_cushion_samples=0;
+void audio_delay_report(size_t frames) {
+    audio_delay_frames+=frames;
+    if (audio_delay_frames<48000*5) return;
+    audio_delay_frames=0;
+    const int device=&catherine_aaudio_latency_ms?__atomic_load_n(&catherine_aaudio_latency_ms,__ATOMIC_RELAXED):-1;
+    const int cushion=audio_cushion_samples?int(audio_cushion_sum/audio_cushion_samples*1000/48000):0;
+    audio_cushion_sum=audio_cushion_samples=0;
+    if (device>=0) std::fprintf(stderr,"Audio delay: about %d ms (Android %d ms + cushion %d ms)\n",device+cushion,device,cushion);
+}
+
+void audio_pacer();
+// Chooses direct or paced for a device burst. Runs at open and on the SDL audio thread when the burst changes.
+void audio_retune(long burst) {
+    const size_t want=audio_cushion_override>=0?size_t(audio_cushion_override):
+                      burst>2*long(audio_period)?size_t(burst)+512:0;
+    std::fprintf(stderr,"Host audio: device burst %ld frames, %s\n",burst,
+                 want?("paced, cushion "+std::to_string(want)+" frames").c_str():"direct");
+    {
+        std::lock_guard lock(ring_mutex);
+        if (want!=audio_cushion.load(std::memory_order_relaxed)) ring_primed=false;   // fill the new cushion first
+        audio_cushion.store(want,std::memory_order_release);
+    }
+    if (want && !pacer_started) {pacer_started=true;std::thread(audio_pacer).detach();}
+    audio_burst_seen=burst;
+}
+
+void audio_pacer() {
+    setpriority(PRIO_PROCESS,0,-16);   // Android's audio thread priority; ignored if refused
+    const unsigned ch=audio_out_channels;
+    std::vector<int16_t> block(4096*ch);
+    std::chrono::steady_clock::time_point start;
+    uint64_t moved=0;
+    bool was_running=false;
+    for (;;) {
+        if (!audio_running.load(std::memory_order_acquire) || !audio_cushion.load(std::memory_order_acquire)) {
+            was_running=false;   // paused, or the device went back to direct: idle
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const auto now=std::chrono::steady_clock::now();
+        if (!was_running) {start=now;moved=0;was_running=true;continue;}
+        const uint64_t due=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now-start).count())*48/1000000;
+        if (due<=moved) continue;
+        if (due-moved>4096) moved=due-4096;   // after a long stall, don't rush more than one block
+        const size_t want=size_t(due-moved);
+        std::array<void*,64> completed;
+        size_t done=0,taken;
+        {
+            std::lock_guard lock(audio_mutex);
+            taken=audio_take(block.data(),want,completed,done);
+        }
+        for (size_t i=0;i<done;++i) audio_done(completed[i]);
+        if (taken<want) {   // the game had nothing ready: play silence in its place, as the Switch would
+            std::memset(block.data()+taken*ch,0,(want-taken)*ch*sizeof(int16_t));
+            if (taken) audio_underruns.fetch_add(1,std::memory_order_relaxed);
+        }
+        {
+            std::lock_guard lock(ring_mutex);
+            ring_push(block.data(),want);
+        }
+        moved+=want;
+    }
+}
+
+void audio_callback_cushion(Uint8* output,int bytes) {
+    std::memset(output,0,bytes);
+    const unsigned ch=audio_out_channels;
+    const size_t frames=size_t(bytes)/(sizeof(int16_t)*ch);
+    auto* out=reinterpret_cast<int16_t*>(output);
+    std::lock_guard lock(ring_mutex);
+    const size_t cushion=audio_cushion.load(std::memory_order_relaxed);
+    audio_cushion_sum+=ring_count;
+    ++audio_cushion_samples;
+    if (!ring_primed) {
+        if (ring_count<cushion+frames) {audio_refills.fetch_add(1,std::memory_order_relaxed);return;}
+        ring_primed=true;
+        // The device calls in bursts, so the cushion may have grown up to a burst past the mark since the last
+        // check; start from the mark itself, or that extra stays as delay for the whole session (seen: 38 vs 96 ms).
+        if (ring_count>cushion+frames) {
+            const size_t drop=ring_count-(cushion+frames);
+            ring_read=(ring_read+drop)%ring_capacity;
+            ring_count-=drop;
+        }
+    }
+    {   // the device stalled or the cushion shrank: don't keep the extra delay
+        const size_t limit=cushion*2+2*size_t(std::max(audio_burst_seen,0L))+4096;
+        if (ring_count>limit) {
+            const size_t drop=ring_count-(cushion+frames);
+            ring_read=(ring_read+drop)%ring_capacity;
+            ring_count-=drop;
+        }
+    }
+    const size_t n=std::min(frames,ring_count);
+    for (size_t f=0;f<n;++f) {
+        std::memcpy(out+f*ch,&ring[ring_read*ch],ch*sizeof(int16_t));
+        ring_read=ring_read+1==ring_capacity?0:ring_read+1;
+    }
+    ring_count-=n;
+    if (n<frames) {   // the cushion ran dry: wait for it to fill again
+        ring_primed=false;
+        audio_refills.fetch_add(1,std::memory_order_relaxed);
+    }
+}
+
+void audio_callback_downmix(Uint8* output,int bytes) {
+    {   // the output changed (stream rebuilt, e.g. headphones connected): choose again for its burst
+        const long burst=audio_device_burst();
+        if (burst!=audio_burst_seen) audio_retune(burst);
+        audio_delay_report(size_t(bytes)/(sizeof(int16_t)*audio_out_channels));
+    }
+    if (audio_cushion.load(std::memory_order_acquire)) {audio_callback_cushion(output,bytes);return;}
+    std::memset(output,0,bytes);
+    const unsigned ch=audio_out_channels;
+    size_t frames=bytes/(sizeof(int16_t)*ch);
+    auto* out=reinterpret_cast<int16_t*>(output);
+    if (pacer_started) {   // back to direct after a cushion: play what the cushion still holds first
+        std::lock_guard lock(ring_mutex);
+        const size_t n=std::min(frames,ring_count);
+        for (size_t f=0;f<n;++f) {
+            std::memcpy(out+f*ch,&ring[ring_read*ch],ch*sizeof(int16_t));
+            ring_read=ring_read+1==ring_capacity?0:ring_read+1;
+        }
+        ring_count-=n;
+        out+=n*ch;
+        frames-=n;
+        if (!frames) return;
+    }
+    std::array<void*,64> completed;
+    size_t done=0,taken;
+    {
+        std::lock_guard lock(audio_mutex);
+        taken=audio_take(out,frames,completed,done);
+    }
     for (size_t i=0;i<done;++i) audio_done(completed[i]);
-    if (frames) audio_underruns.fetch_add(1,std::memory_order_relaxed);
+    if (taken<frames) audio_underruns.fetch_add(1,std::memory_order_relaxed);
 }
 #endif
 #if defined(__ANDROID__)
@@ -1077,12 +1257,12 @@ void audio_callback(void* user,Uint8* output,int bytes) {
 }
 void audio_callback_main(void*,Uint8* output,int bytes) {
 #if defined(__ANDROID__)
-    if (audio_out_channels!=audio_channels) { audio_callback_downmix(output,bytes); return; }
+    audio_callback_downmix(output,bytes); return;
 #endif
     std::memset(output,0,bytes);
     auto* samples=reinterpret_cast<int16_t*>(output);
     size_t remaining=bytes/sizeof(int16_t);
-    std::array<void*,32> completed;
+    std::array<void*,64> completed;
     size_t done=0;
     {
         std::lock_guard lock(audio_mutex);
@@ -1149,6 +1329,15 @@ bool audio_open(AudioDone done,uint32_t channels) {
     audio_channels=channels;
     audio_out_channels=desired.channels;
     audio_done=done;
+#if defined(__ANDROID__)
+    {   // direct or paced, from the device's burst (our SDL AAudio patch); re-chosen when the output changes
+        if (const char* cushion=std::getenv("CATHERINE_AUDIO_CUSHION")) audio_cushion_override=std::max(0L,std::atol(cushion));
+        audio_period=obtained.samples?obtained.samples:512;
+        ring_capacity=48000;   // one second: room for any phone's burst
+        ring.assign(ring_capacity*audio_out_channels,0);
+        audio_retune(audio_device_burst());
+    }
+#endif
     SDL_PauseAudioDevice(audio_device,0);
     return true;
 }
@@ -1162,7 +1351,13 @@ bool audio_submit(const void* data,size_t bytes,void* ctx) {
     return true;
 }
 uint32_t audio_queued() {std::lock_guard lock(audio_mutex);return audio_queue.size();}
-void audio_pause(bool paused) {if (audio_device) SDL_PauseAudioDevice(audio_device,paused);}
+void audio_pause(bool paused) {
+    if (!audio_device) return;
+#if defined(__ANDROID__)
+    audio_running.store(!paused,std::memory_order_release);
+#endif
+    SDL_PauseAudioDevice(audio_device,paused);
+}
 }
 extern "C" int host_audio_open(void (*done)(void*),uint32_t channels) {return audio_open(done,channels);}
 extern "C" int host_audio_submit(const void* data,size_t bytes,void* tag) {return audio_submit(data,bytes,tag);}
@@ -1174,6 +1369,9 @@ extern "C" int host_audio_flush() {
         std::lock_guard lock(audio_mutex);
         removed.swap(audio_queue);
     }
+#if defined(__ANDROID__)
+    if (!ring.empty()) {std::lock_guard lock(ring_mutex);ring_count=0;ring_primed=false;}
+#endif
     for(const auto& buffer:removed)audio_done(buffer.tag);
     return !removed.empty();
 }

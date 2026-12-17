@@ -1,4 +1,9 @@
 #include "block20_owner_bridge.h"
+#if defined(__ANDROID__)
+#include "catherine_guest_window.h"  // guest addresses translate when the guest window moved (Android)
+#elif !defined(CATHERINE_GPTR)
+#define CATHERINE_GPTR(a) ((void *)(uintptr_t)(a))
+#endif
 #include "root15_palette_transport.h"
 #include "root15_family.h"
 #include <mutex>
@@ -10,7 +15,7 @@
 extern "C" uint64_t catherine_camera_render_clock(void);
 extern "C" int catherine_high_refresh_active(void);
 namespace {
-template<class T>T read(uint64_t address){T value;std::memcpy(&value,reinterpret_cast<const void*>(address),sizeof value);return value;}
+template<class T>T read(uint64_t address){T value;std::memcpy(&value,CATHERINE_GPTR(address),sizeof value);return value;}
 struct Owner{uint64_t block,generation,lifetime,model,parent,table,node;uint32_t type,subtype,family;};
 std::mutex owner_mutex;std::unordered_map<uint64_t,Owner> owners;std::unordered_map<uint64_t,std::unordered_set<uint64_t>> entries;std::unordered_set<uint64_t> retired;uint64_t serial=0;
 std::atomic<uint32_t> root9_owners{0};
@@ -18,7 +23,7 @@ thread_local CatherineBlock20Packet job{};
 thread_local CatherineBlock15Packet job15{};catherine::root15::PaletteTransport palette15;
 void erase_owner(uint64_t block){auto i=owners.find(block);if(i==owners.end())return;if(i->second.family==9||(i->second.type==1&&i->second.family==12))root9_owners.fetch_sub(1,std::memory_order_relaxed);for(unsigned slot=0;slot<3;++slot){palette15.invalidate_entry(i->second.table+8+8*slot);auto e=entries.find(i->second.table+8+8*slot);if(e!=entries.end()){e->second.erase(block);if(e->second.empty())entries.erase(e);}}owners.erase(i);}
 
-bool exact_name(uint64_t model,uint32_t type,uint32_t subtype=0){const char* name=type==1&&subtype==9?"puzzle/object/c001_094.GMD":type==1&&subtype==12?"puzzle/object/c001_097.GMD":type==9?"puzzle/object/c001_010.GMD":type==12?"puzzle/object/c001_013.GMD":"puzzle/object/c001_004.GMD";char actual[sizeof "puzzle/object/c001_004.GMD"];std::memcpy(actual,reinterpret_cast<const void*>(model+0x1c),sizeof actual);return !std::memcmp(actual,name,sizeof actual-1)&&(actual[sizeof actual-1]==0||actual[sizeof actual-1]==' '||actual[sizeof actual-1]=='(');}
+bool exact_name(uint64_t model,uint32_t type,uint32_t subtype=0){const char* name=type==1&&subtype==9?"puzzle/object/c001_094.GMD":type==1&&subtype==12?"puzzle/object/c001_097.GMD":type==9?"puzzle/object/c001_010.GMD":type==12?"puzzle/object/c001_013.GMD":"puzzle/object/c001_004.GMD";char actual[sizeof "puzzle/object/c001_004.GMD"];std::memcpy(actual,CATHERINE_GPTR(model+0x1c),sizeof actual);return !std::memcmp(actual,name,sizeof actual-1)&&(actual[sizeof actual-1]==0||actual[sizeof actual-1]==' '||actual[sizeof actual-1]=='(');}
 
 // Extra reads are exclusive to the new Safety tuple. Ordinary families keep
 // their existing admission and native-60 contract.
@@ -76,7 +81,7 @@ extern "C" void catherine_block20_job_enter(uint64_t row,uint64_t palette_addres
   job=job15.owner;return;
  }
  CatherineBlock20Packet p{};p.block=o.block;p.generation=o.generation;p.lifetime=o.lifetime;p.model=o.model;p.parent=o.parent;p.table=o.table;p.entry=entry;p.entry_value=read<uint64_t>(entry);p.palette_address=palette_address;p.node=o.node;p.clock=catherine_camera_render_clock();p.type=type;p.subtype=read<uint32_t>(o.block+0xe4);p.variant=read<uint32_t>(o.block+0xe8);p.flags=read<uint32_t>(o.block+0xec);if(p.type!=2&&p.type!=3&&p.type!=9&&p.type!=12)return;
- std::memcpy(p.world,reinterpret_cast<const void*>(o.node+0x20),64);for(float f:p.world)if(!std::isfinite(f))return;p.valid=1;job=p;
+ std::memcpy(p.world,CATHERINE_GPTR(o.node+0x20),64);for(float f:p.world)if(!std::isfinite(f))return;p.valid=1;job=p;
 }
 
 extern "C" int catherine_block15_job_snapshot(CatherineBlock15Packet* out){*out=job15;return job15.owner.valid!=0;}
@@ -94,12 +99,12 @@ extern "C" void catherine_block15_palette_copied(uint64_t parent,uint32_t slot,u
  CatherineBlock20Packet p{};p.valid=1;p.block=o.block;p.generation=o.generation;p.lifetime=o.lifetime;p.model=o.model;
  p.parent=o.parent;p.table=o.table;p.entry=entry;p.entry_value=read<uint64_t>(entry);p.node=o.node;p.clock=catherine_camera_render_clock();p.type=read<uint32_t>(o.block+0xe0);
  p.subtype=read<uint32_t>(o.block+0xe4);p.variant=read<uint32_t>(o.block+0xe8);p.flags=read<uint32_t>(o.block+0xec);
- if(!(p.clock&0x80000000u))return;std::memcpy(p.world,reinterpret_cast<const void*>(o.node+0x20),64);for(float f:p.world)if(!std::isfinite(f))return;
+ if(!(p.clock&0x80000000u))return;std::memcpy(p.world,CATHERINE_GPTR(o.node+0x20),64);for(float f:p.world)if(!std::isfinite(f))return;
  // The selected native copy has stored this exact CPU offset in this slot.
  const uint64_t engine=read<uint64_t>(0x7000cc9498ull);if(!engine)return;
  const uint64_t mapped=read<uint64_t>(engine+0x6210);if(!mapped)return;const uint64_t cpu_base=read<uint64_t>(mapped);
  if(!cpu_base||destination<cpu_base||destination-cpu_base!=p.entry_value)return;
- auto read_bytes=[](uint64_t address,void* output,size_t bytes){if(!address)return false;std::memcpy(output,reinterpret_cast<const void*>(address),bytes);return true;};
+ auto read_bytes=[](uint64_t address,void* output,size_t bytes){if(!address)return false;std::memcpy(output,CATHERINE_GPTR(address),bytes);return true;};
  palette15.copied(&p,entry,destination,read_bytes);
 }
 
@@ -137,6 +142,6 @@ extern "C" int catherine_root9_copy_owner(uint64_t mesh,uint32_t slot,uint64_t d
  CatherineBlock20Packet p{};p.valid=1;p.block=o.block;p.generation=o.generation;p.lifetime=o.lifetime;p.model=o.model;p.parent=o.parent;p.table=o.table;
  p.entry=table+8+slot*8;p.entry_value=read<uint64_t>(p.entry);p.node=o.node;p.clock=catherine_camera_render_clock();p.type=read<uint32_t>(o.block+0xe0);
  p.subtype=read<uint32_t>(o.block+0xe4);p.variant=read<uint32_t>(o.block+0xe8);p.flags=read<uint32_t>(o.block+0xec);
- if(!(p.clock&0x80000000u))return 0;std::memcpy(p.world,reinterpret_cast<const void*>(o.node+0x20),64);for(float f:p.world)if(!std::isfinite(f))return 0;
+ if(!(p.clock&0x80000000u))return 0;std::memcpy(p.world,CATHERINE_GPTR(o.node+0x20),64);for(float f:p.world)if(!std::isfinite(f))return 0;
  *out=p;return 1;
 }
