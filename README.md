@@ -43,6 +43,10 @@ PC options menu, local co-op, updated tutorials), plus:
 ## Changelog
 
 ### v0.5
+> **Experimental:** the Japanese, Chinese/Korean and update-free Western versions haven't been tested on a device
+> yet. If you play one of them, please let us know how it goes, working or not, in the
+> [issues](../../issues) or on Reddit.
+
 - **More game versions.** The Western release now works with or without the 1.0.1 update, and the Japanese and
   Chinese/Korean releases work too, the same versions the PC port supports. The game finds the region by itself
   from your files; there's nothing to set.
