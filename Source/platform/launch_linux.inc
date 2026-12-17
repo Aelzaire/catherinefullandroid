@@ -217,6 +217,9 @@ int main(int argc, char **argv) {
         }
         if (env) fclose(env);
     }
+#if defined(__ANDROID__) && __has_include("catherine_test_preset.h")
+#include "catherine_test_preset.h"
+#endif
 #ifdef CATHERINE_TEST_PRESET
     {   // Test builds: settings built in (catherine-env.txt can still override them).
         static const char *const preset[] = {CATHERINE_TEST_PRESET};
