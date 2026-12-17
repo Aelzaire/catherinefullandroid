@@ -33,6 +33,8 @@ PC options menu, local co-op, updated tutorials), plus:
 - **Switch save import and export** (`system_dat`, the same file JKSV and Checkpoint use), so you can carry a save
   between your Switch and Android.
 - Sleep/wake and app switching keep the game running.
+- **Advanced options tab** in the game's settings: anti-aliasing, internal resolution, shadow and texture quality,
+  FMV interpolation, classic font, skip intro (no startup logos) and disable cutscene watermark.
 - **Fills wide phone screens.** The picture matches the screen's shape up to 21:9. Wider screens get thin side bars.
 - **On-screen touch controls** that show when no controller is connected, with an editor to move and resize them.
 - **Western, Japanese and Chinese/Korean releases**, found automatically from the game files. The Western release
@@ -59,8 +61,11 @@ Brings in the PC port's 2.0 release, plus Android fixes and new features.
 - Native gameplay 2.0: movement, animation and cameras run natively at 60 FPS everywhere, including puzzles,
   cutscenes and Rapunzel. This replaces this port's own Rapunzel fix.
 - Native 21:9 ultrawide support, with the HUD, menus, dialogue, tutorials and cutscenes laid out for the wider picture.
-- The new Advanced graphics options tab: anti-aliasing (FXAA, SMAA, MSAA), internal resolution, shadow quality,
-  anisotropic filtering, depth of field, distortion filter, FMV interpolation, classic font, skip intro and more.
+- The new **Advanced** tab in the game's options menu:
+  - Image quality: anti-aliasing (FXAA, SMAA, MSAA up to 8x), internal resolution, shadow resolution and
+    filtering, anisotropic filtering, depth of field quality, distortion filter.
+  - General: FMV interpolation (smoother cutscene videos), classic font, **skip intro** (skips the startup logos),
+    and **disable cutscene watermark**.
 
 **New on Android**
 - The picture fills the screen automatically, up to 21:9 (for example 20:9 phones and the Galaxy Z Fold cover
