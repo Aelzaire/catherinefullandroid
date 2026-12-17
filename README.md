@@ -17,7 +17,8 @@ own Switch.
 
 ## Features
 
-Everything from the PC port (60 FPS, the in-game PC options menu, local co-op, updated tutorials), plus:
+Everything from the PC port (60 FPS, native gameplay movement, animation and cameras, 21:9 ultrawide, the in-game
+PC options menu, local co-op, updated tutorials), plus:
 
 - **Play from your own XCI or NSP files.** Pick the game and the 1.0.1 update with your console's `prod.keys`. They
   are read where they are, decrypted on the fly. Nothing is extracted or copied. An extracted game folder works too.
@@ -31,6 +32,45 @@ Everything from the PC port (60 FPS, the in-game PC options menu, local co-op, u
 - **Switch save import and export** (`system_dat`, the same file JKSV and Checkpoint use), so you can carry a save
   between your Switch and Android.
 - Sleep/wake and app switching keep the game running.
+- **Fills wide phone screens.** The picture matches the screen's shape up to 21:9. Wider screens get thin side bars.
+- **On-screen touch controls** that show when no controller is connected, with an editor to move and resize them.
+- **Saves survive an uninstall.** A copy is kept in `Documents/Catherine Full Body`, and it is restored automatically
+  after a reinstall.
+
+## Changelog
+
+### v0.4: major update
+Brings in the PC port's 2.0 release, plus Android fixes and new features.
+
+**From the PC port**
+- Native gameplay 2.0: movement, animation and cameras run natively at 60 FPS everywhere, including puzzles,
+  cutscenes and Rapunzel. This replaces this port's own Rapunzel fix.
+- Native 21:9 ultrawide support, with the HUD, menus, dialogue, tutorials and cutscenes laid out for the wider picture.
+- The new Advanced graphics options tab: anti-aliasing (FXAA, SMAA, MSAA), internal resolution, shadow quality,
+  anisotropic filtering, depth of field, distortion filter, FMV interpolation, classic font, skip intro and more.
+
+**New on Android**
+- The picture fills the screen automatically, up to 21:9 (for example 20:9 phones and the Galaxy Z Fold cover
+  screen). 16:9 devices like the AYN Thor are unchanged.
+- Character skinning runs on the CPU on ARM, as the PC port now does. Without it the new version drew broken geometry.
+- A copy of your save is kept in `Documents/Catherine Full Body` (the previous one as `save.dat.bak`). It is
+  restored automatically if the app's own save is missing, for example after a reinstall. Android also offers to keep
+  the app's data when you uninstall.
+- On-screen controls editor: move and resize the touch controls from the start screen or the paused menu.
+- Works on phones where the game's usual memory address is taken (for example the Galaxy Z Fold 7).
+- The in-game Back menu opens from a handheld's own Back button and from gamepads with a separate Select key.
+- Supersampling is hidden on Android, as it is too heavy for a phone GPU.
+- The game stays in landscape regardless of the rotation lock.
+
+### v0.3
+- On-screen touch controls in the Switch layout, shown automatically when no controller is connected.
+- Always landscape.
+- Rapunzel: fixed the climber jumping ahead and back on block steps.
+- Audio buffer sized per device.
+
+### v0.2
+- First release: plays from XCI/NSP or an extracted folder, on-device shader translation, Switch-layout controls,
+  vibration, in-game Back menu, save import and export.
 
 ## Screenshots
 
