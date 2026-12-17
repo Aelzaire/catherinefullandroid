@@ -211,6 +211,22 @@ void update_window_title(uint64_t now) {
     const unsigned underruns=audio_underruns.exchange(0,std::memory_order_relaxed);
     const unsigned refills=audio_refills.exchange(0,std::memory_order_relaxed);
     if (fps < limit - 3 || !limit || underruns || refills) std::fprintf(stderr,"perf: %.1f FPS (%s) audio underruns %u refills %u\n",fps,area.c_str(),underruns,refills);
+    static unsigned memory_report=0;
+    if (++memory_report%10==1) {  // every ~10 s: what the game uses and what the phone has left (low-memory kills)
+        long pages=0,resident=0,available=-1,total=-1,swap=-1;
+        if (FILE* f=std::fopen("/proc/self/statm","r")) {if(std::fscanf(f,"%ld %ld",&pages,&resident)!=2)resident=0;std::fclose(f);}
+        if (FILE* f=std::fopen("/proc/meminfo","r")) {
+            char line[128];
+            while (std::fgets(line,sizeof line,f)) {
+                std::sscanf(line,"MemTotal: %ld",&total);
+                std::sscanf(line,"MemAvailable: %ld",&available);
+                std::sscanf(line,"SwapFree: %ld",&swap);
+            }
+            std::fclose(f);
+        }
+        std::fprintf(stderr,"Memory: game %ld MB, phone has %ld MB available of %ld MB (swap free %ld MB)\n",
+                     resident*(sysconf(_SC_PAGESIZE)/1024)/1024,available/1024,total/1024,swap/1024);
+    }
 #endif
 }
 

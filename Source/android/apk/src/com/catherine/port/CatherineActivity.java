@@ -182,9 +182,68 @@ public class CatherineActivity extends SDLActivity {
         }
     }
 
+    // ---- what Android does to the game, in its log ----
+
+    void note(String text) { LauncherActivity.appendLog(this, text); }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        note("game shown (start)");
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        note("game hidden (stop)" + (isFinishing() ? ", finishing" : ""));
+    }
+
+    @Override
+    protected void onDestroy() {
+        note("game activity destroyed" + (isFinishing() ? " (finishing)" : " (by Android, not finishing)"));
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        note("user left the game (home or app switch)");
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        note("Android asked the game to free memory (level " + level + ")");
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        note("Android reports the phone is low on memory");
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        note("configuration changed: " + c);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        note("game started again while running");
+    }
+
+    @Override
+    public void finish() {
+        note("game finishing: " + android.util.Log.getStackTraceString(new Throwable()).replace('\n', ' '));
+        super.finish();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        note("game resumed");
         if (touch != null && !editorOpen()) touch.setLayout(TouchLayout.load(this));
         immersive();
         handler.postDelayed(this::immersive, 600);
@@ -193,6 +252,7 @@ public class CatherineActivity extends SDLActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        note(hasFocus ? "game has focus" : "game lost focus");
         if (hasFocus) immersive();
     }
 
@@ -223,6 +283,7 @@ public class CatherineActivity extends SDLActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        note("game paused");
         if (vibrator != null) vibrator.cancel();
         if (touch != null) touch.releaseAll();
         SaveMirror.syncInBackground(this);  // copy the save outside the app's folder (survives an uninstall)

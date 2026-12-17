@@ -283,6 +283,19 @@ public class LauncherActivity extends Activity {
         return d == null ? null : new File(d, "save.dat");
     }
 
+    // A line from the Android side in the game's log (the game opens it for appending), with the time.
+    static void appendLog(Context c, String text) {
+        try {
+            File d = c.getExternalFilesDir(null);
+            if (d == null) return;
+            String time = new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(new Date());
+            try (OutputStream out = new FileOutputStream(new File(d, "catherine-log.txt"), true)) {
+                out.write(("Android " + time + ": " + text + "\n").getBytes("UTF-8"));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     static boolean javaCrashLogInstalled;
 
     // A Java exception ends the process without a native backtrace: append it to the game's log first.
@@ -332,14 +345,18 @@ public class LauncherActivity extends Activity {
         if (d == null) return;
         try {
             ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
-            if (list == null || list.isEmpty()) return;
-            ApplicationExitInfo x = list.get(0);
+            // The game runs in its own process (":game"); the start screen's process ends too, but says nothing.
+            List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(getPackageName(), 0, 16);
+            if (list == null) return;
+            ApplicationExitInfo x = null;
+            for (ApplicationExitInfo e : list)
+                if (e.getProcessName() != null && e.getProcessName().endsWith(":game")) { x = e; break; }
+            if (x == null) return;
             SharedPreferences p = prefs();
             if (p.getLong("last_exit_seen", 0) == x.getTimestamp()) return;
             p.edit().putLong("last_exit_seen", x.getTimestamp()).apply();
             StringBuilder s = new StringBuilder();
-            s.append("Previous run ended: ").append(exitReason(x.getReason()))
+            s.append("Previous game run ended: ").append(exitReason(x.getReason()))
              .append(" (status ").append(x.getStatus()).append(") at ").append(new Date(x.getTimestamp()))
              .append(", importance ").append(x.getImportance())
              .append(", memory ").append(x.getPss() / 1024).append(" MB PSS, ").append(x.getRss() / 1024).append(" MB RSS\n");

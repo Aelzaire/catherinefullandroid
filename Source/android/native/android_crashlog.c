@@ -38,7 +38,7 @@ static void fatal(int sig, siginfo_t *si, void *uc) {
 void catherine_android_log_init(const char *dir) {
     char path[4096];
     snprintf(path, sizeof path, "%s/catherine-log.txt", dir);
-    log_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    log_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);  /* Java appends too */
     if (log_fd < 0) return;
     dup2(log_fd, 2); dup2(log_fd, 1);
     setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
