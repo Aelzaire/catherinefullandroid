@@ -27,7 +27,8 @@ PC options menu, local co-op, updated tutorials), plus:
 - **Switch-layout controls** for handhelds like the Thor (A right, B bottom, X top, Y left), with prompts that match
   the labels, and a choice of Switch, Xbox or PlayStation prompt art in the game's options.
 - **Controller vibration** through Android's haptics.
-- **Pink Catherine-themed start screen**, with an option to launch straight into the game.
+- **Pink Catherine-themed start screen**, with options to launch straight into the game and to even out the volume
+  (audio normalization).
 - **In-game menu on Back** (or Select + Start): resume, edit the on-screen controls, go back to the game files and saves
   screen, or quit cleanly (saves are finished first).
 - **Switch save import and export** (`system_dat`, the same file JKSV and Checkpoint use), so you can carry a save
@@ -45,6 +46,17 @@ PC options menu, local co-op, updated tutorials), plus:
 ## Changelog
 
 <!-- Keep only the last three releases here: add the new one at the top and drop the oldest. Full notes stay on the Releases page. -->
+
+### v0.5.3: PC port 2.0.5.1, online polls, audio normalization
+- **Updated to the PC port's v2.0.5.1.** In Rapunzel Remix, pushing or pulling linked blocks no longer leaves a block
+  you can walk through or an invisible wall, and blocks resting on them stay solid. Babel no longer counts one climb
+  more than once at 60 FPS, and missing Traditional Chinese and Korean text is back in menus and on the phone.
+- **Confessional poll results now work on Android.** After the confessional questions you see how other players
+  answered, like on PC. `OnlinePolls=false` in `catherine-settings.ini` turns it off.
+- **Audio normalization** (off by default), on the start screen. It makes dialogue a little louder and brings loud
+  and quiet moments closer together, which helps on phone speakers.
+- Gameplay timing math now gives exactly the same results as the PC version.
+- The option to launch straight into the game is now only on the start screen, not in the Back menu.
 
 ### v0.5.2: launch crash fix
 - **Fixed a random crash at launch.** Since v0.5.1 the game could sometimes close by itself right as it started,
@@ -68,16 +80,6 @@ Thanks to everyone who kept testing and sending logs.
 - The log now reports the audio delay, to help with bug reports.
 
 Thanks to everyone who sent logs and videos.
-
-### v0.5
-> **Experimental:** the Japanese, Chinese/Korean and update-free Western versions haven't been tested on a device
-> yet. If you play one of them, please let us know how it goes, working or not, in the
-> [issues](../../issues) or on Reddit.
-
-- **More game versions.** The Western release now works with or without the 1.0.1 update, and the Japanese and
-  Chinese/Korean releases work too, the same versions the PC port supports. The game finds the region by itself
-  from your files; there's nothing to set.
-- The start screen lists the supported versions, and the update is now optional.
 
 Older versions' notes are on the [Releases](../../releases) page.
 
