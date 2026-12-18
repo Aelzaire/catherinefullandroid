@@ -28,7 +28,7 @@ PC options menu, local co-op, updated tutorials), plus:
   the labels, and a choice of Switch, Xbox or PlayStation prompt art in the game's options.
 - **Controller vibration** through Android's haptics.
 - **Pink Catherine-themed start screen**, with an option to launch straight into the game.
-- **In-game menu on Back** (or Select + Start): resume, toggle auto-launch, go back to the game files and saves
+- **In-game menu on Back** (or Select + Start): resume, edit the on-screen controls, go back to the game files and saves
   screen, or quit cleanly (saves are finished first).
 - **Switch save import and export** (`system_dat`, the same file JKSV and Checkpoint use), so you can carry a save
   between your Switch and Android.

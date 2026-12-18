@@ -24,7 +24,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -57,7 +56,6 @@ public class CatherineActivity extends SDLActivity {
     final Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout menu;
     Button resume;
-    CheckBox auto;
     boolean minusHeld, plusHeld, nativeReady;
     boolean ignoreKeyUps;  // the menu was opened with Minus+Plus: their releases must not press a menu item
 
@@ -480,20 +478,12 @@ public class CatherineActivity extends SDLActivity {
         actions.addView(resume, params(width, 0));
         Button controls = Theme.button(this, "On-screen controls", false, v -> openEditor());
         actions.addView(controls, params(width, 10));
-        auto = Theme.checkBox(this, "Launch straight into the game");
-        auto.setOnClickListener(v -> {
-            SharedPreferences.Editor edit = prefs().edit().putBoolean(LauncherActivity.KEY_AUTO, auto.isChecked());
-            if (auto.isChecked()) edit.putBoolean(LauncherActivity.KEY_FAILED, false);
-            edit.commit();
-        });
-        actions.addView(auto, params(width, 10));
         Button setup = Theme.button(this, "Game files & saves", false, v -> leave(true));
         actions.addView(setup, params(width, 10));
         Button quit = Theme.button(this, "Quit game", false, v -> leave(false));
         actions.addView(quit, params(width, 10));
         items.clear();
         items.add(resume);
-        items.add(auto);
         items.add(setup);
         items.add(quit);
         for (View item : items) item.setFocusable(false);  // the selection above, not Android focus
@@ -539,7 +529,6 @@ public class CatherineActivity extends SDLActivity {
     void openMenu() {
         if (menuOpen()) return;
         if (menu == null) buildMenu();
-        auto.setChecked(prefs().getBoolean(LauncherActivity.KEY_AUTO, false));
         menu.setVisibility(View.VISIBLE);
         menu.bringToFront();
         lastAxis = 0;
