@@ -1,5 +1,5 @@
 # Test builds
 
-Temporary test APKs for the Android port. Not releases; this branch is deleted once testing is done.
+Temporary test APKs for the Android port. Not releases; this branch can be deleted.
 
-Current: CatherineFullBody-0.5.3-test11.apk (release candidate: test6 with the Rapunzel trace removed)
+No test builds right now: v0.5.3 is released.
