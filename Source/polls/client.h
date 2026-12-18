@@ -11,6 +11,9 @@
 #include <windows.h>
 #include <winhttp.h>
 #pragma comment(lib,"winhttp.lib")
+#elif defined(__ANDROID__)
+// Source/platform/platform_linux.inc: a POST through Java's HTTPS. Returns the reply's length, or -1.
+extern "C" int catherine_android_https_post(const char* url,const char* body,char* reply,int capacity,int timeout_ms);
 #else
 #include <dlfcn.h>
 #endif
@@ -47,6 +50,13 @@ static std::string post(std::string body) {
         if(!count) break;
         result.append(buf,count);
     }
+#elif defined(__ANDROID__)
+    // Android has no system libcurl: CatherineActivity.httpsPost (Java's HTTPS) through platform_linux.inc.
+    char reply[49];
+    const int n=catherine_android_https_post((std::string("https://")+host+"/vote").c_str(),body.c_str(),
+                                             reply,int(sizeof(reply)),int(budget.count()));
+    if(n<0 || n>48) return {};
+    result.assign(reply,size_t(n));
 #else
     // Optional system libcurl, stable easy API ABI. No process or shell involved.
     static void* lib=dlopen("libcurl.so.4",RTLD_NOW|RTLD_LOCAL);

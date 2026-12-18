@@ -1011,11 +1011,40 @@ uint64_t samples_played=0;
 float audio_gain=1.f;
 
 #if defined(__ANDROID__)
+// Volume leveler ("Even out volume" in the Back menu, CatherineActivity.java), like a TV's night mode. Dialogue (the
+// 5.1 mix's centre channel) is lifted 3 dB in the downmix, then a compressor brings loud passages down and quiet ones
+// up: about 30 dB of range (quiet dialogue to loud music) comes out within about 8 dB. Near-silence isn't lifted, so
+// hiss stays down, and a soft limiter keeps the boosted mix from clipping. Runs under audio_mutex (audio_take).
+std::atomic<bool> audio_leveler{false};
+struct Leveler {
+    float envelope=0.f;   // the mix's recent peak level (0..1), fast to rise, slow to fall
+    bool active=false;
+    void reset() {envelope=0.f;}
+    float gain(float peak) {
+        constexpr float attack=0.0083f,release=0.0000694f;   // 2.5 ms, 300 ms at 48 kHz
+        envelope+=(peak>envelope?attack:release)*(peak-envelope);
+        const float level=20.f*std::log10(std::max(envelope,1e-6f));
+        constexpr float threshold=-30.f,ratio=4.f,makeup=10.f;
+        float db=level>threshold ? threshold+(level-threshold)/ratio-level+makeup : makeup;
+        if (level<-55.f) db=makeup*std::max(0.f,(level+65.f)/10.f);   // fade the boost out below -55 dBFS
+        return std::pow(10.f,db/20.f);
+    }
+    static float limit(float x) {   // unity up to 80% of full scale, then a smooth tanh knee to full scale
+        constexpr float knee=0.8f*32767.f,room=32767.f-knee;
+        const float a=std::fabs(x);
+        if (a<=knee) return x;
+        return std::copysign(knee+room*std::tanh((a-knee)/room),x);
+    }
+} leveler;
+
 // Takes up to `frames` frames of the game's queued audio into out (device channels: 5.1 is downmixed to stereo,
 // as SDL/AAudio's own conversion loses the centre channel, the dialogue). Buffers played through are listed in
 // completed for audio_done. Caller holds audio_mutex. Returns the frames taken.
 template<size_t N> size_t audio_take(int16_t* out,size_t frames,std::array<void*,N>& completed,size_t& done) {
     const unsigned in=audio_channels,outs=audio_out_channels;
+    const bool level=audio_leveler.load(std::memory_order_relaxed);
+    if (level!=leveler.active) {leveler.active=level;leveler.reset();}
+    const float centre=level?1.f:0.7071f;   // the leveler lifts dialogue 3 dB
     size_t taken=0;
     while (frames && !audio_queue.empty() && done<N) {
         auto& front=audio_queue.front();
@@ -1026,12 +1055,27 @@ template<size_t N> size_t audio_take(int16_t* out,size_t frames,std::array<void*
             for (size_t f=0;f<count;++f,src+=in,out+=2) {
                 float l=src[0],r=src[1];
                 if (in>=6) {   // FL FR C LFE SL SR, ITU-style weights
-                    const float c=src[2]*0.7071f,lfe=src[3]*0.35f;
+                    const float c=src[2]*centre,lfe=src[3]*0.35f;
                     l=(l+c+src[4]*0.7071f+lfe)*0.58f;
                     r=(r+c+src[5]*0.7071f+lfe)*0.58f;
                 }
-                out[0]=int16_t(std::clamp(l*audio_gain,-32768.f,32767.f));
-                out[1]=int16_t(std::clamp(r*audio_gain,-32768.f,32767.f));
+                l*=audio_gain;
+                r*=audio_gain;
+                if (level) {
+                    const float g=leveler.gain(std::max(std::fabs(l),std::fabs(r))*(1.f/32768.f));
+                    l=Leveler::limit(l*g);
+                    r=Leveler::limit(r*g);
+                }
+                out[0]=int16_t(std::clamp(l,-32768.f,32767.f));
+                out[1]=int16_t(std::clamp(r,-32768.f,32767.f));
+            }
+        } else if (level) {
+            for (size_t f=0;f<count;++f,src+=in,out+=in) {
+                float peak=0.f;
+                for (unsigned k=0;k<in;++k) peak=std::max(peak,std::fabs(src[k]*audio_gain));
+                const float g=leveler.gain(peak*(1.f/32768.f));
+                for (unsigned k=0;k<in;++k)
+                    out[k]=int16_t(std::clamp(Leveler::limit(src[k]*audio_gain*g),-32768.f,32767.f));
             }
         } else {
             for (size_t i=0;i<count*in;++i) out[i]=int16_t(std::clamp(src[i]*audio_gain,-32768.f,32767.f));
@@ -1433,6 +1477,37 @@ extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nati
 // The Button Prompts setting: 5 is Touch.
 extern "C" JNIEXPORT jint JNICALL Java_com_catherine_port_CatherineActivity_nativePromptStyle(JNIEnv*,jclass) {
     return input_started.load(std::memory_order_acquire)?catherine::button_prompt_style():-1;  // -1: not known yet
+}
+// The Back menu's "Even out volume" (the volume leveler in audio_take).
+extern "C" JNIEXPORT void JNICALL Java_com_catherine_port_CatherineActivity_nativeAudioLeveler(JNIEnv*,jclass,jboolean on) {
+    const bool value=on!=JNI_FALSE;
+    if (audio_leveler.exchange(value)!=value) std::fprintf(stderr,"Audio leveler: %s\n",value?"on":"off");
+}
+// Source/polls/client.h: the confessional poll service, through CatherineActivity.httpsPost (Android has no system
+// libcurl). Called on the poll's own worker thread, which SDL attaches to Java. Returns the reply's length, or -1.
+extern "C" int catherine_android_https_post(const char* url,const char* body,char* reply,int capacity,int timeout_ms) {
+    auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+    int length=-1;
+    if (!env || !activity) return -1;
+    jclass type=env->GetObjectClass(activity);
+    jmethodID method=type ? env->GetStaticMethodID(type,"httpsPost","(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;") : nullptr;
+    jstring jurl=method ? env->NewStringUTF(url) : nullptr, jbody=jurl ? env->NewStringUTF(body) : nullptr;
+    jstring answer=jbody ? static_cast<jstring>(env->CallStaticObjectMethod(type,method,jurl,jbody,jint(timeout_ms))) : nullptr;
+    if (env->ExceptionCheck()) {env->ExceptionClear();answer=nullptr;}
+    if (answer) {
+        const jsize n=env->GetStringUTFLength(answer);
+        if (n>=0 && n<capacity) {
+            env->GetStringUTFRegion(answer,0,env->GetStringLength(answer),reply);
+            length=int(n);
+        }
+        env->DeleteLocalRef(answer);
+    }
+    if (jbody) env->DeleteLocalRef(jbody);
+    if (jurl) env->DeleteLocalRef(jurl);
+    if (type) env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    return length;
 }
 #endif
 

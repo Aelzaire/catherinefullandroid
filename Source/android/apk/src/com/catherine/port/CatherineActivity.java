@@ -30,6 +30,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLControllerManager;
 
@@ -44,12 +49,15 @@ public class CatherineActivity extends SDLActivity {
     static native void nativeTouchShown(boolean shown);
     static native void nativeTouchPad(long buttons, int lx, int ly, int rx, int ry);
     static native int nativePromptStyle();
+    // The volume leveler (Source/platform/platform_linux.inc): "Even out volume" in this menu.
+    static native void nativeAudioLeveler(boolean on);
+    static final String KEY_LEVELER = "audioLeveler";
     static final int PROMPTS_TOUCH = 5;
 
     final Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout menu;
     Button resume;
-    CheckBox auto;
+    CheckBox auto, leveler;
     boolean minusHeld, plusHeld, nativeReady;
     boolean ignoreKeyUps;  // the menu was opened with Minus+Plus: their releases must not press a menu item
 
@@ -71,6 +79,7 @@ public class CatherineActivity extends SDLActivity {
             w.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         immersive();
         if (nativeReady) {
+            nativeAudioLeveler(prefs().getBoolean(KEY_LEVELER, false));
             touch = new TouchControls(this);
             touch.listener = (buttons, lx, ly, rx, ry) -> nativeTouchPad(buttons, lx, ly, rx, ry);
             touch.setVisibility(View.GONE);
@@ -289,6 +298,40 @@ public class CatherineActivity extends SDLActivity {
         SaveMirror.syncInBackground(this);  // copy the save outside the app's folder (survives an uninstall)
     }
 
+    // ---- confessional polls (Source/polls/client.h, through platform_linux.inc) ----
+
+    // One small POST to the poll service, on the poll's worker thread. No redirects; the reply is at most 48 bytes.
+    // Returns null on any failure: the game then shows its built-in results.
+    static String httpsPost(String url, String body, int timeoutMs) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
+            c.setUseCaches(false);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type", "application/octet-stream");
+            c.setRequestProperty("User-Agent", "Catherine-Full-Body/2.0");
+            byte[] data = body.getBytes("UTF-8");
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(data.length);
+            try (OutputStream out = c.getOutputStream()) { out.write(data); }
+            if (c.getResponseCode() != 200) return null;
+            byte[] reply = new byte[49];
+            int n = 0;
+            try (InputStream in = c.getInputStream()) {
+                int r;
+                while (n < reply.length && (r = in.read(reply, n, reply.length - n)) > 0) n += r;
+            }
+            return n > 48 ? null : new String(reply, 0, n, "UTF-8");
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     // ---- menu ----
 
     boolean menuOpen() { return menu != null && menu.getVisibility() == View.VISIBLE; }
@@ -444,6 +487,12 @@ public class CatherineActivity extends SDLActivity {
             edit.commit();
         });
         actions.addView(auto, params(width, 10));
+        leveler = Theme.checkBox(this, "Even out volume");
+        leveler.setOnClickListener(v -> {
+            prefs().edit().putBoolean(KEY_LEVELER, leveler.isChecked()).commit();
+            if (nativeReady) nativeAudioLeveler(leveler.isChecked());
+        });
+        actions.addView(leveler, params(width, 10));
         Button setup = Theme.button(this, "Game files & saves", false, v -> leave(true));
         actions.addView(setup, params(width, 10));
         Button quit = Theme.button(this, "Quit game", false, v -> leave(false));
@@ -451,6 +500,7 @@ public class CatherineActivity extends SDLActivity {
         items.clear();
         items.add(resume);
         items.add(auto);
+        items.add(leveler);
         items.add(setup);
         items.add(quit);
         for (View item : items) item.setFocusable(false);  // the selection above, not Android focus
@@ -497,6 +547,7 @@ public class CatherineActivity extends SDLActivity {
         if (menuOpen()) return;
         if (menu == null) buildMenu();
         auto.setChecked(prefs().getBoolean(LauncherActivity.KEY_AUTO, false));
+        leveler.setChecked(prefs().getBoolean(KEY_LEVELER, false));
         menu.setVisibility(View.VISIBLE);
         menu.bringToFront();
         lastAxis = 0;
