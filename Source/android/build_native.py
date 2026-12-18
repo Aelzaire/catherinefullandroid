@@ -28,7 +28,12 @@ jobs=int(os.environ.get('JOBS','4'))
 def one(u):
     env=dict(os.environ,PKG_CONFIG_LIBDIR=str(FF/'lib/pkgconfig'))
     c,o=bl.native_command(u,R,obj,ov,cc,str(T/'Vulkan-Headers/include'),env)
+    # Float parity with the Windows release, the port's reference build: units it compiles without FMA (no
+    # -march=x86-64-v3 in their recipe, e.g. native-motion's block timing) never fuse a*b+c. arm64 always has FMA and
+    # clang fuses by default, so those units are built unfused here too.
+    r=u['command']; fma=('-march=x86-64-v3' in r or '-mfma' in r) and '-mno-fma' not in r
     c=[x for x in c if x not in('-march=x86-64-v3','-march=x86-64-v2','-flto=thin','-mavx','-mavx2','-mno-avx2','-mno-fma','-mfma')]
+    if not fma: c.append('-ffp-contract=off')
     c=[x for x in c if not x.startswith('-I/usr')]
     c[1:1]=extra
     cmd=shlex.join(c)

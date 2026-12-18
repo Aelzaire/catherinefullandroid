@@ -70,7 +70,7 @@ public class LauncherActivity extends Activity {
 
     TextView status, autoNote, saveInfo;
     Button play, choose, controls, usePak, importSave, exportSave;
-    CheckBox auto;
+    CheckBox auto, normalize;
     boolean preparing;
 
     float dp(float v) { return Theme.dp(this, v); }
@@ -154,6 +154,18 @@ public class LauncherActivity extends Activity {
         autoNote.setTextSize(12);
         autoNote.setGravity(Gravity.CENTER);
         actions.addView(autoNote, new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // The volume leveler (platform_linux.inc), read by the game when it starts.
+        normalize = Theme.checkBox(this, "Audio normalization");
+        normalize.setChecked(prefs().getBoolean(CatherineActivity.KEY_LEVELER, false));
+        normalize.setOnClickListener(v -> prefs().edit().putBoolean(CatherineActivity.KEY_LEVELER, normalize.isChecked()).apply());
+        actions.addView(normalize, buttonParams(width, 14));
+        TextView normalizeNote = new TextView(this);
+        normalizeNote.setText("Evens out loud music and quiet dialogue.");
+        normalizeNote.setTextColor(Theme.MUTED);
+        normalizeNote.setTextSize(12);
+        normalizeNote.setGravity(Gravity.CENTER);
+        actions.addView(normalizeNote, new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         usePak = Theme.link(this, "Use assets.pak instead", v -> {
             prefs().edit().remove(KEY_FOLDER).remove(KEY_SOURCE).apply();
@@ -622,6 +634,7 @@ public class LauncherActivity extends Activity {
         importSave.setEnabled(false);
         exportSave.setEnabled(false);
         auto.setEnabled(false);
+        normalize.setEnabled(false);
         status.setText("Preparing game files…");
         final String folder = gameSource(this, prefs());
         new Thread(() -> {
@@ -639,6 +652,7 @@ public class LauncherActivity extends Activity {
                     usePak.setEnabled(true);
                     importSave.setEnabled(true);
                     auto.setEnabled(true);
+                    normalize.setEnabled(true);
                     refresh();
                     status.setText("Could not copy the game's bundled files:\n" + failure);
                     return;
