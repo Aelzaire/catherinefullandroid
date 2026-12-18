@@ -124,6 +124,32 @@ bool has_extension(const std::vector<VkExtensionProperties>& list, const char* n
 }
 
 void* g_gipa = nullptr;  // vkGetInstanceProcAddr, for surfaces made later (make_surface)
+// Keep the 1.2.2 loader dispatch path for MAKO, even when frame generation
+// is set to zero. Query the layers active on this instance, since a layer
+// installed on disk may be disabled for this game.
+bool use_device_entry_points() {
+    if (const char* value = std::getenv("CATHERINE_VK_DEVICE_ENTRY"))
+        return std::strcmp(value, "0") != 0;
+#ifdef __linux__
+    auto enumerate = p_vkEnumerateDeviceLayerProperties;
+    uint32_t count = 0;
+    if (enumerate && enumerate(g_physical, &count, nullptr) == VK_SUCCESS && count) {
+        std::vector<VkLayerProperties> layers(count);
+        if (enumerate(g_physical, &count, layers.data()) == VK_SUCCESS) {
+            for (uint32_t i = 0; i < count; ++i) {
+                const char* name = layers[i].layerName;
+                if (!std::strcmp(name, "VK_LAYER_MAKO_render") ||
+                    !std::strcmp(name, "VK_LAYER_MAKO_spatial_scaling")) {
+                    log("nvn/vk: %s active, using instance entry points", name);
+                    return false;
+                }
+            }
+        }
+    }
+#endif
+    return true;
+}
+
 bool make_surface();
 
 bool init() {
@@ -392,9 +418,10 @@ bool init() {
     // fallbacks for instance commands and commands this device does not expose.
     // These entry points still include enabled Vulkan layers.
     {
-        static const bool direct=[] {const char*p=std::getenv("CATHERINE_VK_DEVICE_ENTRY");return !p||std::strcmp(p,"0");}();
-        auto gdpa=reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(g_instance,"vkGetDeviceProcAddr"));
-        if(direct&&gdpa){
+        auto gdpa = use_device_entry_points()
+            ? reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(g_instance, "vkGetDeviceProcAddr"))
+            : nullptr;
+        if (gdpa) {
             for(size_t k=0;k<g_entry_count;++k)
                 if(auto p=gipa(g_instance,g_entries[k].name))*g_entries[k].pfn=p;
             size_t replaced=0;
@@ -508,7 +535,8 @@ void release_swapchain() {
 bool make_swapchain(bool borderless_fallback=false) {
     release_swapchain();
     VkSurfaceCapabilitiesKHR caps{};
-    p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps);
+    if (!check(p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps),
+               "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")) return false;
 #ifdef _WIN32
     g_exclusive.prepare(g_physical,g_surface,static_cast<HWND>(g_window),caps,!borderless_fallback&&IsWindowVisible(static_cast<HWND>(g_window)));
 #endif

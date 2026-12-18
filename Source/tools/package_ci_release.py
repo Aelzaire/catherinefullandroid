@@ -60,6 +60,10 @@ with tempfile.TemporaryDirectory(prefix='release-stage-',dir=build)as folder:
             assert tar.getmember('catherine').mode&0o111
     digest=hashlib.file_digest(package.open('rb'),'sha256').hexdigest()
     package.with_name(package.name+'.sha256').write_text(digest+'  '+package.name+'\n')
+    # Artifact-only main builds have no GitHub release page for the notes.
+    notes=root/'.github'/f'{version}-notes.md'
+    if requested_version=='main' and notes.is_file():
+        shutil.copyfile(notes,out/notes.name)
     report=dict(version=version,commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),platform=platform,variant=variant,package=package.name,sha256=digest,exe_sha256=hashlib.file_digest((stage/exe).open('rb'),'sha256').hexdigest(),runtime_only=True,files=names)
     if variant=='automatic':report.update(cpu_baseline='x86-64-v2 + AVX',requires_avx=True,requires_avx2=False,requires_fma=False,automatic_avx2=True,avx2_kernels=5)
     if compatible:report.update(cpu_baseline='x86-64-v2 + AVX',requires_avx=True,requires_avx2=False,requires_fma=False,cpu_tuning='generic')

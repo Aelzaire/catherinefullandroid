@@ -261,6 +261,36 @@ puzzle_task_present=false;
  auto flags=[&](unsigned low,unsigned high){write32(actor.data(),0xec,low);write32(paired_block.data(),0xec,high);};
  actor[0xf0]=paired_block[0xf0]=1;put(0x10c,1);write32(paired_block.data(),0x10c,2);flags(1,1);
  fixture_stage_id=701;catherine_native_block_note(lower);catherine_native_block_note(upper);
+ // Remix 21: even if the moving transforms reach the end between ticks,
+ // a linked push must not publish a cell until the ordered block pass.
+ flags(0x10100006,0x10100006);
+ for(unsigned rate:{60u,117u,240u}){
+  dt_bits=bits(1.01f/rate);
+  unsigned age=0;
+  for(unsigned frame=0;age<11&&frame<rate;++frame){
+   tick=frame==0||frame*30/rate!=(frame-1)*30/rate;
+   ++native_walk_frames;
+   unsigned next=catherine_native_block_advance(lower,age,11);
+   assert(next==age+tick);
+   assert(catherine_native_block_advance(upper,age,11)==next);
+   age=next;
+  }
+  assert(age==11);
+ }
+ // Remix 22: a cracked block resting on a linked piece moves with it.
+ // The unlinked block must not vacate its cell on a later render frame.
+ catherine_native_block_forget(upper);
+ paired_block[0xf0]=0;
+ write32(paired_block.data(),0xe0,3);
+ dt_bits=bits(1.f/60);
+ for(unsigned frame=0;frame<21;++frame){
+  tick=frame%2==0;++native_walk_frames;
+  unsigned age=(frame+1)/2;
+  assert(catherine_native_block_advance(lower,age,11)==age+tick);
+  assert(catherine_native_block_advance(upper,age,11)==age+tick);
+ }
+ paired_block[0xf0]=actor[0xf0];
+ write32(paired_block.data(),0xe0,0);
  flags(0x20,0x20);catherine_native_block_note(lower);catherine_native_block_note(upper);
  uint32_t xyz[3]{};uint64_t group[4]{};assert(!catherine_native_block_group_position(upper,xyz));
  actor[0xf0]=0;flags(0x80,0x20);put(0x10c,~0u);write32(paired_block.data(),0x10c,0);
